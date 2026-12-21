@@ -2,6 +2,8 @@ import {
   ButtonItem,
   DialogButton,
   DialogButtonPrimary,
+  DialogFooter,
+  DialogHeader,
   Navigation,
   ProgressBar,
   Spinner,
@@ -82,13 +84,12 @@ const PILL_STYLES = `
 
 function PillButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }): React.JSX.Element {
   return (
-    <button
-      type="button"
+    <DialogButton
       className={`autoclaim-pill${active ? ' is-active' : ''}`}
       onClick={onClick}
     >
       {children}
-    </button>
+    </DialogButton>
   );
 }
 
@@ -403,7 +404,7 @@ function GamesTab({ filterMode }: { filterMode: FilterMode }): React.JSX.Element
         </div>
       )}
 
-      <div style={{ borderTop: '1px solid rgba(255, 255, 255, 0.08)', marginTop: '14px', paddingTop: '12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
+      <DialogFooter style={{ borderTop: '1px solid rgba(255, 255, 255, 0.08)', marginTop: '14px', paddingTop: '12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
         <span style={{ fontSize: '13px', color: 'var(--secondary-text-color, rgba(255,255,255,0.5))' }}>
           {t('{count} Free Games', { count: visible.length })}
         </span>
@@ -421,7 +422,7 @@ function GamesTab({ filterMode }: { filterMode: FilterMode }): React.JSX.Element
             {scanBusy ? t('Scanning…') : t('Scan Now')}
           </span>
         </DialogButtonPrimary>
-      </div>
+      </DialogFooter>
 
       {scanBusy && (
         <div style={{ marginTop: '14px' }}>
@@ -498,7 +499,7 @@ function ManagerWindow(): React.JSX.Element | null {
     >
       <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
         <style>{PILL_STYLES}</style>
-        <div
+        <DialogHeader
           style={{
             display: 'flex', alignItems: 'center', padding: '10px 24px 0',
             position: 'relative', zIndex: 10, WebkitAppRegion: 'no-drag',
@@ -526,7 +527,7 @@ function ManagerWindow(): React.JSX.Element | null {
               </span>
             </PillButton>
           </div>
-        </div>
+        </DialogHeader>
 
         <div style={{ display: 'flex', gap: '4px', padding: '12px 24px 0', WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
           {(['games', 'weekend', 'all'] as FilterMode[]).map((mode) => (
