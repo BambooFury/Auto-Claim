@@ -170,7 +170,6 @@ async function onPopupCreated(popup: any): Promise<void> {
     popup.m_strName.includes('TabbedPopupBrowser') || popup.m_strName.includes('OverlayBrowser');
   if (!isMainWindow && !isBrowserPopup) return;
 
-  if (isMainWindow) await sleep(2500);
   if (!doc.documentElement?.isConnected) return;
 
   injectStyles(doc);

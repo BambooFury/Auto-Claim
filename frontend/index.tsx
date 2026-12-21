@@ -305,18 +305,25 @@ async function addGameToLibrary(appid: number): Promise<boolean> {
   }
 }
 
-async function waitForSteamReady(): Promise<void> {
-  await Promise.race([
-    new Promise<void>((resolve) => {
-      const check = () => {
-        if ((window as any).appStore) resolve();
-        else setTimeout(check, 1000);
-      };
-      check();
-    }),
-    new Promise<void>((resolve) => setTimeout(resolve, 30000)),
-  ]);
-  await sleep(3000);
+let steamReadyPromise: Promise<void> | undefined;
+
+function waitForSteamReady(): Promise<void> {
+  if (!steamReadyPromise) {
+    steamReadyPromise = (async () => {
+      await Promise.race([
+        new Promise<void>((resolve) => {
+          const check = () => {
+            if ((window as any).appStore) resolve();
+            else setTimeout(check, 1000);
+          };
+          check();
+        }),
+        new Promise<void>((resolve) => setTimeout(resolve, 30000)),
+      ]);
+      await sleep(3000);
+    })();
+  }
+  return steamReadyPromise;
 }
 
 const SCAN_NAME_BLOCKLIST: RegExp[] = [
@@ -824,6 +831,7 @@ export default definePlugin(() => {
     try {
       await (window as any).App?.WaitForServicesInitialized?.();
     } catch {}
+    await waitForSteamReady();
     void startPolling();
     registerManager();
     setupToolbar();
