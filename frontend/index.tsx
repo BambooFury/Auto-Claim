@@ -1,4 +1,4 @@
-import { definePlugin, toaster } from 'millennium';
+import { definePlugin, sleep, toaster } from 'millennium';
 import React, { useEffect } from 'react';
 import { MdSettings } from './icons';
 import { runScan } from './scanner';
@@ -154,28 +154,11 @@ function showFreeGameNotification(game: FreeGame, onClick: () => void, claimed =
 }
 
 async function addViaHiddenPopup(appid: number): Promise<boolean> {
-  const sc = (window as any).SteamClient;
-  const bv = sc?.BrowserView;
-  if (!bv || typeof bv.CreatePopup !== 'function') {
-    log(`[${appid}] hidden-popup: SteamClient.BrowserView.CreatePopup unavailable`);
-    return false;
-  }
-
-  let popupResult: { strCreateURL: string; browserView: any } | null = null;
-  try {
-    popupResult = bv.CreatePopup({
-      strInitialURL: `https://store.steampowered.com/app/${appid}/?cc=us&l=english`,
-      bOnlyAllowTrustedPopups: false,
-    });
-  } catch (e) {
-    log(`[${appid}] hidden-popup: CreatePopup threw: ${String(e)}`);
-    return false;
-  }
-
-  if (!popupResult || !popupResult.browserView) {
-    log(`[${appid}] hidden-popup: CreatePopup returned no browserView`);
-    return false;
-  }
+  const bv = window.SteamClient.BrowserView;
+  const popupResult = bv.CreatePopup({
+    strInitialURL: `https://store.steampowered.com/app/${appid}/?cc=us&l=english`,
+    bOnlyAllowTrustedPopups: false,
+  });
 
   const { strCreateURL, browserView: popup } = popupResult;
 
@@ -188,8 +171,8 @@ async function addViaHiddenPopup(appid: number): Promise<boolean> {
     );
   } catch {}
 
-  try { popup.SetBounds(-32000, -32000, 400, 300); } catch {}
-  try { popup.SetFocus(false); } catch {}
+  popup.SetBounds(-32000, -32000, 400, 300);
+  popup.SetFocus(false);
 
   let claimTriggered = false;
   let succeeded = false;
@@ -257,21 +240,17 @@ async function addViaHiddenPopup(appid: number): Promise<boolean> {
       setTimeout(triggerClaim, 800);
     }
   };
-  try { popup.on?.('finished-request', onFinishedRequest); } catch {}
+  popup.on('finished-request', onFinishedRequest);
 
   setTimeout(() => {
-    try {
-      if (typeof popup.LoadURL === 'function') {
-        popup.LoadURL(`https://store.steampowered.com/app/${appid}/?cc=us&l=english`);
-      }
-    } catch {}
+    popup.LoadURL(`https://store.steampowered.com/app/${appid}/?cc=us&l=english`);
   }, 500);
 
   const TIMEOUT_MS = 10_000;
   const POLL_MS = 500;
   const polls = Math.floor(TIMEOUT_MS / POLL_MS);
   for (let i = 0; i < polls; i++) {
-    await new Promise((r) => setTimeout(r, POLL_MS));
+    await sleep(POLL_MS);
     if (await ownershipConfirmed(appid)) {
       succeeded = true;
       break;
@@ -281,7 +260,7 @@ async function addViaHiddenPopup(appid: number): Promise<boolean> {
   if (!succeeded) {
     if (claimTriggered) {
       for (let i = 0; i < 10; i++) {
-        await new Promise((r) => setTimeout(r, 1000));
+        await sleep(1000);
         if (await ownershipConfirmed(appid)) { succeeded = true; break; }
       }
       if (!succeeded) {
@@ -292,14 +271,12 @@ async function addViaHiddenPopup(appid: number): Promise<boolean> {
     }
   }
 
-  try { popup.off?.('finished-request', onFinishedRequest); } catch {}
+  popup.off('finished-request', onFinishedRequest);
 
   try {
     if (popupWindow && !popupWindow.closed) popupWindow.close();
   } catch {}
-  try {
-    if (typeof bv.Destroy === 'function') bv.Destroy(popup);
-  } catch {}
+  bv.Destroy(popup);
 
   return succeeded;
 }
@@ -340,7 +317,7 @@ async function waitForSteamReady(): Promise<void> {
     }),
     new Promise<void>((resolve) => setTimeout(resolve, 30000)),
   ]);
-  await new Promise((r) => setTimeout(r, 3000));
+  await sleep(3000);
 }
 
 const SCAN_NAME_BLOCKLIST: RegExp[] = [
@@ -413,7 +390,7 @@ async function startPolling(): Promise<void> {
         if (added) _globalGrabbedAppids.add(game.appid);
         return;
       } catch {
-        await new Promise((r) => setTimeout(r, 2000));
+        await sleep(2000);
       }
     }
     if (added) grabbedSet.add(game.appid);
@@ -431,7 +408,7 @@ async function startPolling(): Promise<void> {
     const confirmOwned = async (): Promise<boolean> => {
       if (isAlreadyInLibrary(game.appid)) return true;
       if (apiOwned === null || !apiOwned.has(game.appid)) return false;
-      await new Promise((r) => setTimeout(r, 2000));
+      await sleep(2000);
       const again = await isAppOwned(game.appid, true);
       return again === true;
     };
@@ -600,7 +577,7 @@ async function startPolling(): Promise<void> {
         markSeen(g.appid);
         dlog(`Free weekend detected: ${g.name} (${g.appid})`);
         showWeekendNotification(g);
-        await new Promise((r) => setTimeout(r, 1500));
+        await sleep(1500);
       }
     } catch (e) {
       log(`runWeekendScan error: ${String(e)}`);
@@ -636,7 +613,7 @@ async function startPolling(): Promise<void> {
           );
           for (const game of games) {
             await processGame(game, apiOwned);
-            await new Promise((r) => setTimeout(r, 1500));
+            await sleep(1500);
           }
           cachedOk = games.length > 0;
         } catch {}
@@ -671,7 +648,7 @@ async function startPolling(): Promise<void> {
       );
       for (const game of games) {
         await processGame(game, apiOwned);
-        await new Promise((r) => setTimeout(r, 1500));
+        await sleep(1500);
       }
       void _updateNewGamesIndicator();
       return true;

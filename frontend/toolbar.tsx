@@ -1,4 +1,4 @@
-import { findModule } from 'millennium';
+import { findModule, sleep } from 'millennium';
 import React, { useSyncExternalStore } from 'react';
 import { TbGift } from './icons';
 import { openManager } from './manager';
@@ -74,8 +74,6 @@ function ToolbarButton(): React.JSX.Element {
   );
 }
 
-const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-
 async function findElement(doc: Document, selector: string, timeoutMs = 25000): Promise<Element | undefined> {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
@@ -103,10 +101,8 @@ async function tryPatch(doc: Document): Promise<boolean> {
   if (!urlBar) return false;
   if (doc.querySelector(`.${CONTAINER_CLASS}`) !== null) return true;
 
-  const reactRootOwner = (window as any).SP_REACTDOM;
-  if (!reactRootOwner?.createRoot) {
-    return true;
-  }
+  const reactRootOwner = findModule((module) => module.createRoot) as typeof import('react-dom/client') | undefined;
+  if (!reactRootOwner) return false;
 
   const container = doc.createElement('div');
   container.className = CONTAINER_CLASS;
