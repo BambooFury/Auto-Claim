@@ -64,19 +64,23 @@ const PILL_STYLES = `
 .autoclaim-pill {
   width: max-content !important;
   min-width: max-content !important;
+  min-height: 40px !important;
+  height: 40px !important;
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  box-sizing: border-box;
   appearance: none !important;
   -webkit-appearance: none !important;
   background: transparent !important;
   background-image: none !important;
   border: none !important;
+  border-radius: 8px !important;
   box-shadow: none !important;
   color: var(--secondary-text-color, rgba(255, 255, 255, 0.5));
-  padding: 10px 18px;
-  font-size: 15px;
+  padding: 10px 16px !important;
+  font-size: 15px !important;
   font-weight: 400;
   cursor: pointer;
   white-space: nowrap;
@@ -85,13 +89,17 @@ const PILL_STYLES = `
 .autoclaim-pill:hover,
 .autoclaim-pill:active,
 .autoclaim-pill.is-active {
-  background: transparent !important;
   background-image: none !important;
   border: none !important;
   box-shadow: none !important;
 }
 .autoclaim-pill:hover {
+  background: rgba(255, 255, 255, 0.06) !important;
   color: var(--main-text-color, #ffffff);
+}
+.autoclaim-pill:active,
+.autoclaim-pill.is-active {
+  background: rgba(255, 255, 255, 0.12) !important;
 }
 .autoclaim-pill.is-active,
 .autoclaim-pill.is-active:hover {
