@@ -1,4 +1,4 @@
-import { findModule, sleep } from 'millennium';
+import { findModule, findModuleDetailsByExport, sleep } from 'millennium';
 import React, { useSyncExternalStore } from 'react';
 import { TbGift } from './icons';
 import { openManager } from './manager';
@@ -9,6 +9,25 @@ const log = (msg: string) => { logIPC({ payload: msg }).catch(() => {}); };
 
 const MAIN_WINDOW_NAME = 'SP Desktop_uid0';
 const CONTAINER_CLASS = 'autoclaim-toolbar-container';
+
+let steamTooltip: React.ComponentType<any> | null = null;
+let searchedSteamTooltip = false;
+
+function getSteamTooltip(): React.ComponentType<any> | null {
+  if (!searchedSteamTooltip) {
+    searchedSteamTooltip = true;
+    try {
+      steamTooltip = findModuleDetailsByExport((module) => {
+        const source = module?.toString?.() ?? '';
+        return source.includes('divProps') &&
+          source.includes('tooltipProps') &&
+          source.includes('toolTipContent') &&
+          source.includes('tool-tip-source');
+      })?.[1] ?? null;
+    } catch {}
+  }
+  return steamTooltip;
+}
 
 const TOOLBAR_STYLES = `
 .${CONTAINER_CLASS} {
@@ -66,11 +85,18 @@ const TOOLBAR_STYLES = `
 
 function ToolbarButton(): React.JSX.Element {
   const count = useSyncExternalStore(subscribeScanState, getNewGamesCount);
-  return (
-    <button type="button" className="autoclaim-toolbar-button" onClick={openManager} title="Auto Claim">
+  const Tooltip = getSteamTooltip();
+  const button = (
+    <button type="button" className="autoclaim-toolbar-button" onClick={openManager} title={Tooltip ? undefined : 'Auto Claim'}>
       <TbGift size={20} />
       <span className={`autoclaim-toolbar-badge${count > 0 ? '' : ' is-hidden'}`} />
     </button>
+  );
+
+  if (!Tooltip) return button;
+
+  return (
+    <Tooltip toolTipContent="Auto Claim">{button}</Tooltip>
   );
 }
 
