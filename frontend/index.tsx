@@ -181,54 +181,53 @@ async function addViaHiddenPopup(appid: number): Promise<boolean> {
     if (claimTriggered) return;
     claimTriggered = true;
     try {
-      const js =
-        `(function() {` +
-        `  try {` +
-        `    var sub = null;` +
-        `    var freeForm = null;` +
-        `    var forms = document.querySelectorAll('form');` +
-        `    for (var f = 0; f < forms.length; f++) {` +
-        `      var act = forms[f].getAttribute('action') || '';` +
-        `      if (act.indexOf('freelicense/addfreelicense') !== -1) {` +
-        `        var inp = forms[f].querySelector('input[name="subid"]');` +
-        `        if (inp && inp.value) { freeForm = forms[f]; sub = parseInt(inp.value, 10); break; }` +
-        `      }` +
-        `    }` +
-        `    var html = document.documentElement.outerHTML || '';` +
-        `    if (!sub) {` +
-        `      var pats = [` +
-        `        /data-ds-add-free-sub="(\\d+)"/,` +
-        `        /data-add-free-sub="(\\d+)"/,` +
-        `        /javascript:AddFreeLicense\\(\\s*(\\d+)\\s*\\)/,` +
-        `        /\\bAddFreeLicense\\(\\s*(\\d+)\\s*\\)/,` +
-        `      ];` +
-        `      for (var i = 0; i < pats.length && !sub; i++) {` +
-        `        var m = html.match(pats[i]);` +
-        `        if (m) sub = parseInt(m[1], 10);` +
-        `      }` +
-        `    }` +
-        `    if (!sub) { document.title = 'fgg:no_subid'; return; }` +
-        `    if (freeForm && typeof addToCart !== 'function' && typeof AddFreeLicense !== 'function') {` +
-        `      freeForm.submit();` +
-        `      document.title = 'fgg:form_submitted:' + sub;` +
-        `      return;` +
-        `    }` +
-        `    if (typeof AddFreeLicense === 'function') {` +
-        `      AddFreeLicense(sub);` +
-        `      document.title = 'fgg:addfreelicense_called:' + sub;` +
-        `    } else if (typeof addToCart === 'function') {` +
-        `      addToCart(sub);` +
-        `      document.title = 'fgg:addtocart_called:' + sub;` +
-        `    } else if (window.ShoppingCart && window.ShoppingCart.AddSubsToCart) {` +
-        `      window.ShoppingCart.AddSubsToCart([sub]);` +
-        `      document.title = 'fgg:shoppingcart_called:' + sub;` +
-        `    } else {` +
-        `      document.title = 'fgg:no_claim_global';` +
-        `    }` +
-        `  } catch (e) {` +
-        `    document.title = 'fgg:exception:' + (e && e.message ? e.message : String(e));` +
-        `  }` +
-        `})(); void 0;`;
+      const js = String.raw`(function() {
+  try {
+    var sub = null;
+    var freeForm = null;
+    var forms = document.querySelectorAll('form');
+    for (var f = 0; f < forms.length; f++) {
+      var act = forms[f].getAttribute('action') || '';
+      if (act.indexOf('freelicense/addfreelicense') !== -1) {
+        var inp = forms[f].querySelector('input[name="subid"]');
+        if (inp && inp.value) { freeForm = forms[f]; sub = parseInt(inp.value, 10); break; }
+      }
+    }
+    var html = document.documentElement.outerHTML || '';
+    if (!sub) {
+      var pats = [
+        /data-ds-add-free-sub="(\d+)"/,
+        /data-add-free-sub="(\d+)"/,
+        /javascript:AddFreeLicense\(\s*(\d+)\s*\)/,
+        /\bAddFreeLicense\(\s*(\d+)\s*\)/,
+      ];
+      for (var i = 0; i < pats.length && !sub; i++) {
+        var m = html.match(pats[i]);
+        if (m) sub = parseInt(m[1], 10);
+      }
+    }
+    if (!sub) { document.title = 'fgg:no_subid'; return; }
+    if (freeForm && typeof addToCart !== 'function' && typeof AddFreeLicense !== 'function') {
+      freeForm.submit();
+      document.title = 'fgg:form_submitted:' + sub;
+      return;
+    }
+    if (typeof AddFreeLicense === 'function') {
+      AddFreeLicense(sub);
+      document.title = 'fgg:addfreelicense_called:' + sub;
+    } else if (typeof addToCart === 'function') {
+      addToCart(sub);
+      document.title = 'fgg:addtocart_called:' + sub;
+    } else if (window.ShoppingCart && window.ShoppingCart.AddSubsToCart) {
+      window.ShoppingCart.AddSubsToCart([sub]);
+      document.title = 'fgg:shoppingcart_called:' + sub;
+    } else {
+      document.title = 'fgg:no_claim_global';
+    }
+  } catch (e) {
+    document.title = 'fgg:exception:' + (e && e.message ? e.message : String(e));
+  }
+})(); void 0;`;
       popup.LoadURL(`javascript:${js}`);
     } catch (e) {
       log(`[${appid}] hidden-popup: addToCart trigger threw: ${String(e)}`);
