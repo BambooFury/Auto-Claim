@@ -1,4 +1,5 @@
 import { definePlugin, sleep, toaster } from 'millennium';
+import type { BrowserView, BrowserViewPopup } from 'millennium';
 import React, { useEffect } from 'react';
 import { MdSettings } from './icons';
 import { runScan } from './scanner';
@@ -154,13 +155,14 @@ function showFreeGameNotification(game: FreeGame, onClick: () => void, claimed =
 }
 
 async function addViaHiddenPopup(appid: number): Promise<boolean> {
-  const bv = window.SteamClient.BrowserView;
+  const bv: BrowserView = window.SteamClient.BrowserView;
   const storeUrl = `https://store.steampowered.com/app/${appid}/?cc=us&l=english`;
-  const popupResult = bv.CreatePopup({
+  const popupResult: ReturnType<BrowserView['CreatePopup']> = bv.CreatePopup({
     bOnlyAllowTrustedPopups: false,
   });
 
-  const { strCreateURL, browserView: popup } = popupResult;
+  const strCreateURL = popupResult.strCreateURL;
+  const popup: BrowserViewPopup = popupResult.browserView;
 
   let popupWindow: Window | null = null;
   try {
