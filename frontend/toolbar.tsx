@@ -162,15 +162,19 @@ function injectStyles(doc: Document): void {
 }
 
 async function onPopupCreated(popup: any): Promise<void> {
-  if (!popup?.m_popup?.document) return;
+  const doc = popup?.m_popup?.document as Document | undefined;
+  if (!doc) return;
 
   const isMainWindow = popup.m_strName === MAIN_WINDOW_NAME;
   const isBrowserPopup =
     popup.m_strName.includes('TabbedPopupBrowser') || popup.m_strName.includes('OverlayBrowser');
   if (!isMainWindow && !isBrowserPopup) return;
 
-  injectStyles(popup.m_popup.document);
-  void patchUrlBar(popup.m_popup.document);
+  if (isMainWindow) await sleep(2500);
+  if (!doc.documentElement?.isConnected) return;
+
+  injectStyles(doc);
+  void patchUrlBar(doc);
 }
 
 let callbackRegistered = false;
