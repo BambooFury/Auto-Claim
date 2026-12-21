@@ -519,7 +519,7 @@ function ManagerWindow(): React.JSX.Element | null {
               {activeTab === 'games' ? t('Free Games') : t('Settings')}
             </span>
           </div>
-          <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '4px' }}>
+          <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '12px' }}>
             <PillButton active={activeTab === 'games'} onClick={() => setActiveTab('games')}>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: '7px' }}>
                 <MdSportsEsports size={16} />
@@ -535,7 +535,7 @@ function ManagerWindow(): React.JSX.Element | null {
           </div>
         </DialogHeader>
 
-        <div style={{ display: 'flex', gap: '4px', padding: '12px 24px 0', WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0', padding: '12px 24px 0', WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
           {(['games', 'weekend', 'all'] as FilterMode[]).map((mode) => (
             <PillButton key={mode} active={filterMode === mode} onClick={() => update({ filterMode: mode })}>
               {t(FILTER_SHORT[mode])}
