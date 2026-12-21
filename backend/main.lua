@@ -1,171 +1,7 @@
 local logger     = require("logger")
 local millennium = require("millennium")
 local fs          = require("fs")
-local _PURE_LUA_JSON_NULL = {}
-
-local function _cp_to_utf8(code)
-    if code < 0x80 then
-        return string.char(code)
-    elseif code < 0x800 then
-        return string.char(0xC0 + math.floor(code/0x40), 0x80 + (code%0x40))
-    elseif code < 0x10000 then
-        return string.char(
-            0xE0 + math.floor(code/0x1000),
-            0x80 + (math.floor(code/0x40) % 0x40),
-            0x80 + (code % 0x40))
-    else
-        return string.char(
-            0xF0 + math.floor(code/0x40000),
-            0x80 + (math.floor(code/0x1000) % 0x40),
-            0x80 + (math.floor(code/0x40) % 0x40),
-            0x80 + (code % 0x40))
-    end
-end
-
-local function _pure_lua_json_decode(src)
-    if type(src) ~= "string" then return nil end
-    local pos, len = 1, #src
-
-    local function skip_ws()
-        while pos <= len do
-            local c = src:byte(pos)
-            if c == 32 or c == 9 or c == 10 or c == 13 then pos = pos + 1
-            else return end
-        end
-    end
-
-    local parse_value
-
-    local function parse_string()
-        if src:byte(pos) ~= 34 then error("expected string at " .. pos) end
-        pos = pos + 1
-        local out = {}
-        while pos <= len do
-            local c = src:byte(pos)
-            if c == 34 then pos = pos + 1; return table.concat(out)
-            elseif c == 92 then
-                local esc = src:byte(pos + 1)
-                if     esc == 34  then out[#out+1] = '"';  pos = pos + 2
-                elseif esc == 92  then out[#out+1] = '\\'; pos = pos + 2
-                elseif esc == 47  then out[#out+1] = '/';  pos = pos + 2
-                elseif esc == 98  then out[#out+1] = '\b'; pos = pos + 2
-                elseif esc == 102 then out[#out+1] = '\f'; pos = pos + 2
-                elseif esc == 110 then out[#out+1] = '\n'; pos = pos + 2
-                elseif esc == 114 then out[#out+1] = '\r'; pos = pos + 2
-                elseif esc == 116 then out[#out+1] = '\t'; pos = pos + 2
-                elseif esc == 117 then
-                    local code = tonumber(src:sub(pos + 2, pos + 5), 16) or 0
-                    pos = pos + 6
-                    if code >= 0xD800 and code <= 0xDBFF
-                        and src:byte(pos) == 92 and src:byte(pos + 1) == 117 then
-                        local low = tonumber(src:sub(pos + 2, pos + 5), 16) or 0
-                        if low >= 0xDC00 and low <= 0xDFFF then
-                            code = (code - 0xD800) * 0x400 + (low - 0xDC00) + 0x10000
-                            pos = pos + 6
-                        end
-                    end
-                    out[#out+1] = _cp_to_utf8(code)
-                else
-                    out[#out+1] = string.char(esc); pos = pos + 2
-                end
-            else
-                out[#out+1] = string.char(c); pos = pos + 1
-            end
-        end
-        error("unterminated string")
-    end
-
-    local function parse_number()
-        local start = pos
-        while pos <= len do
-            local c = src:byte(pos)
-            if (c >= 48 and c <= 57) or c == 45 or c == 43 or c == 46 or c == 101 or c == 69 then
-                pos = pos + 1
-            else break end
-        end
-        return tonumber(src:sub(start, pos - 1))
-    end
-
-    local function parse_literal(word, value)
-        if src:sub(pos, pos + #word - 1) == word then
-            pos = pos + #word
-            return value
-        end
-        error("unknown literal at " .. pos)
-    end
-
-    local function parse_array()
-        pos = pos + 1
-        local arr = {}
-        skip_ws()
-        if src:byte(pos) == 93 then pos = pos + 1; return arr end
-        while pos <= len do
-            skip_ws()
-            arr[#arr + 1] = parse_value()
-            skip_ws()
-            local c = src:byte(pos)
-            if c == 44 then pos = pos + 1
-            elseif c == 93 then pos = pos + 1; return arr
-            else error("expected , or ] at " .. pos) end
-        end
-        error("unterminated array")
-    end
-
-    local function parse_object()
-        pos = pos + 1
-        local obj = {}
-        skip_ws()
-        if src:byte(pos) == 125 then pos = pos + 1; return obj end
-        while pos <= len do
-            skip_ws()
-            local key = parse_string()
-            skip_ws()
-            if src:byte(pos) ~= 58 then error("expected : at " .. pos) end
-            pos = pos + 1
-            skip_ws()
-            obj[key] = parse_value()
-            skip_ws()
-            local c = src:byte(pos)
-            if c == 44 then pos = pos + 1
-            elseif c == 125 then pos = pos + 1; return obj
-            else error("expected , or } at " .. pos) end
-        end
-        error("unterminated object")
-    end
-
-    parse_value = function()
-        skip_ws()
-        local c = src:byte(pos)
-        if c == 123 then return parse_object()
-        elseif c == 91 then return parse_array()
-        elseif c == 34 then return parse_string()
-        elseif c == 116 then return parse_literal("true",  true)
-        elseif c == 102 then return parse_literal("false", false)
-        elseif c == 110 then return parse_literal("null",  _PURE_LUA_JSON_NULL)
-        elseif c == 45 or (c >= 48 and c <= 57) then return parse_number()
-        else error("unexpected char at " .. pos) end
-    end
-
-    local ok, result = pcall(parse_value)
-    if not ok then return nil end
-    return result
-end
-
-local _pure_lua_json = {
-    null   = _PURE_LUA_JSON_NULL,
-    decode = _pure_lua_json_decode,
-}
-
-local cjson = (function()
-    local function try(name)
-        local ok, mod = pcall(require, name)
-        if ok and type(mod) == "table" and type(mod.decode) == "function" then
-            return mod
-        end
-        return nil
-    end
-    return try("json") or try("cjson.safe") or try("cjson") or _pure_lua_json
-end)()
+local cjson = require("cjson.safe")
 local PLUGIN_DIR = (function()
     local src = debug.getinfo(1, "S").source or ""
     if src:sub(1, 1) == "@" then src = src:sub(2) end
@@ -336,8 +172,8 @@ end
 
 local function _is_valid_json_payload(payload, expected_kind)
     if type(payload) ~= "string" or payload == "" then return false end
-    local ok, parsed = pcall(cjson.decode, payload)
-    if not ok or type(parsed) ~= "table" then return false end
+    local parsed = cjson.decode(payload)
+    if type(parsed) ~= "table" then return false end
     if expected_kind == "array"  and not _is_array_table(parsed)  then return false end
     if expected_kind == "object" and not _is_object_table(parsed) then return false end
     return true
@@ -678,8 +514,8 @@ end
 
 local function _read_claim_locks()
     local raw = read_file(CLAIM_LOCK_FILE) or "{}"
-    local ok, data = pcall(cjson.decode, raw)
-    if ok and type(data) == "table" then return data end
+    local data = cjson.decode(raw)
+    if type(data) == "table" then return data end
     return {}
 end
 
