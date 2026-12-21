@@ -36,7 +36,7 @@ local function read_file(path)
 end
 
 local function write_file(path, content)
-    local tmp = path .. ".tmp"
+    local tmp = fs.join(fs.parent_path(path), fs.filename(path) .. ".tmp")
     local f = io.open(tmp, "w")
     if not f then return false end
     f:write(content)
