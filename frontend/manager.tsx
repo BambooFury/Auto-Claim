@@ -62,6 +62,12 @@ const FILTER_SHORT: Record<FilterMode, string> = {
 
 const PILL_STYLES = `
 .autoclaim-pill {
+  width: max-content !important;
+  min-width: max-content !important;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   background: transparent;
   border: none;
   color: var(--secondary-text-color, rgba(255, 255, 255, 0.5));
