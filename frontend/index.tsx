@@ -182,8 +182,7 @@ async function addViaHiddenPopup(appid: number): Promise<boolean> {
   const triggerClaim = () => {
     if (claimTriggered) return;
     claimTriggered = true;
-    try {
-      const js = String.raw`(function() {
+    const js = String.raw`(function() {
   try {
     var sub = null;
     var freeForm = null;
@@ -230,10 +229,7 @@ async function addViaHiddenPopup(appid: number): Promise<boolean> {
     document.title = 'fgg:exception:' + (e && e.message ? e.message : String(e));
   }
 })(); void 0;`;
-      popup.LoadURL(`javascript:${js}`);
-    } catch (e) {
-      log(`[${appid}] hidden-popup: addToCart trigger threw: ${String(e)}`);
-    }
+    popup.LoadURL(`javascript:${js}`);
   };
 
   const onFinishedRequest = (currentURL: string) => {
