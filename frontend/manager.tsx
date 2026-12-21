@@ -68,8 +68,9 @@ const PILL_STYLES = `
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: transparent;
-  border: none;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
   color: var(--secondary-text-color, rgba(255, 255, 255, 0.5));
   padding: 8px 16px;
   font-size: 14px;
@@ -77,6 +78,13 @@ const PILL_STYLES = `
   cursor: pointer;
   white-space: nowrap;
   transition: color 0.15s ease;
+}
+.autoclaim-pill:hover,
+.autoclaim-pill:active,
+.autoclaim-pill.is-active {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
 }
 .autoclaim-pill:hover {
   color: var(--main-text-color, #ffffff);
