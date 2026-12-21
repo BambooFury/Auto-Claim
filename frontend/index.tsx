@@ -155,8 +155,8 @@ function showFreeGameNotification(game: FreeGame, onClick: () => void, claimed =
 
 async function addViaHiddenPopup(appid: number): Promise<boolean> {
   const bv = window.SteamClient.BrowserView;
+  const storeUrl = `https://store.steampowered.com/app/${appid}/?cc=us&l=english`;
   const popupResult = bv.CreatePopup({
-    strInitialURL: `https://store.steampowered.com/app/${appid}/?cc=us&l=english`,
     bOnlyAllowTrustedPopups: false,
   });
 
@@ -242,7 +242,7 @@ async function addViaHiddenPopup(appid: number): Promise<boolean> {
   popup.on('finished-request', onFinishedRequest);
 
   setTimeout(() => {
-    popup.LoadURL(`https://store.steampowered.com/app/${appid}/?cc=us&l=english`);
+    popup.LoadURL(storeUrl);
   }, 500);
 
   const TIMEOUT_MS = 10_000;
