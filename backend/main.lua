@@ -1,5 +1,6 @@
 local logger     = require("logger")
 local millennium = require("millennium")
+local fs          = require("fs")
 local _PURE_LUA_JSON_NULL = {}
 
 local function _cp_to_utf8(code)
@@ -168,31 +169,26 @@ end)()
 local PLUGIN_DIR = (function()
     local src = debug.getinfo(1, "S").source or ""
     if src:sub(1, 1) == "@" then src = src:sub(2) end
-    src = src:gsub("/", "\\")
-    return src:match("^(.+)\\backend\\") or "."
+    return fs.parent_path(fs.parent_path(src))
 end)()
 
-local DATA_DIR = (function()
-    local install = millennium.get_install_path() or ""
-    install = install:gsub("/", "\\"):gsub("\\+$", "")
-    return install .. "\\plugins\\auto-claim-data"
-end)()
+local DATA_DIR = fs.join(millennium.get_install_path() or ".", "plugins", "auto-claim-data")
 
-local GRABBED_FILE      = DATA_DIR .. "\\grabbed.json"
+local GRABBED_FILE      = fs.join(DATA_DIR, "grabbed.json")
 
 local _current_steamid  = ""
 
 local function _grabbed_file_for_current_user()
     if _current_steamid ~= "" and _current_steamid:match("^%d+$") then
-        return DATA_DIR .. "\\grabbed_" .. _current_steamid .. ".json"
+        return fs.join(DATA_DIR, "grabbed_" .. _current_steamid .. ".json")
     end
     return GRABBED_FILE
 end
-local SETTINGS_FILE     = DATA_DIR .. "\\settings.json"
-local CACHE_FILE        = DATA_DIR .. "\\free_games_cache.json"
-local WEEKEND_FILE      = DATA_DIR .. "\\free_weekend_cache.json"
-local LAST_DAILY_SCAN_FILE = DATA_DIR .. "\\last_daily_scan.json"
-local CLAIM_LOCK_FILE   = DATA_DIR .. "\\claim_inflight.json"
+local SETTINGS_FILE     = fs.join(DATA_DIR, "settings.json")
+local CACHE_FILE        = fs.join(DATA_DIR, "free_games_cache.json")
+local WEEKEND_FILE      = fs.join(DATA_DIR, "free_weekend_cache.json")
+local LAST_DAILY_SCAN_FILE = fs.join(DATA_DIR, "last_daily_scan.json")
+local CLAIM_LOCK_FILE   = fs.join(DATA_DIR, "claim_inflight.json")
 local CLAIM_LOCK_TTL    = 60
 
 local function read_file(path)
@@ -227,8 +223,8 @@ local function write_file(path, content)
 end
 
 local function _migrate_data_file(name)
-    local src = PLUGIN_DIR .. "\\" .. name
-    local dst = DATA_DIR .. "\\" .. name
+    local src = fs.join(PLUGIN_DIR, name)
+    local dst = fs.join(DATA_DIR, name)
     local d = io.open(dst, "r")
     if d then d:close() return end
     local content = read_file(src)
@@ -236,15 +232,13 @@ local function _migrate_data_file(name)
 end
 
 local function _migrate_all_data()
-    local marker = io.open(DATA_DIR .. "\\settings.json", "r")
+    local marker = io.open(fs.join(DATA_DIR, "settings.json"), "r")
     if marker then marker:close() return end
 
-    local probe = io.open(DATA_DIR .. "\\.probe", "w")
-    if not probe then
-        os.execute(('cmd /c "mkdir "%s" 2>nul"'):format(DATA_DIR))
-    else
-        probe:close()
-        os.remove(DATA_DIR .. "\\.probe")
+    local created, create_err = fs.create_directories(DATA_DIR)
+    if not created then
+        logger:warn("[AutoClaim] could not create data directory: " .. tostring(create_err))
+        return
     end
 
     _migrate_data_file("grabbed.json")
@@ -255,12 +249,13 @@ local function _migrate_all_data()
     _migrate_data_file("claim_inflight.json")
     _migrate_data_file("steam_cookies.json")
 
-    local handle = io.popen(('dir /b "%s\\grabbed_*.json" 2>nul'):format(PLUGIN_DIR))
-    if handle then
-        for line in handle:lines() do
-            if line and line:match("^grabbed_%d+%.json$") then
-                local src = PLUGIN_DIR .. "\\" .. line
-                local dst = DATA_DIR .. "\\" .. line
+    local entries = fs.list(PLUGIN_DIR)
+    if entries then
+        for _, entry in ipairs(entries) do
+            local name = entry.name
+            if entry.is_file and name:match("^grabbed_%d+%.json$") then
+                local src = fs.join(PLUGIN_DIR, name)
+                local dst = fs.join(DATA_DIR, name)
                 local d = io.open(dst, "r")
                 if not d then
                     local content = read_file(src)
@@ -270,7 +265,6 @@ local function _migrate_all_data()
                 end
             end
         end
-        handle:close()
     end
 end
 
@@ -513,8 +507,8 @@ local function _build_curl_ffi()
     return function(url)
         local tmp_dir = os.getenv("TEMP") or os.getenv("TMP") or "."
         local rnd = string.format("%d_%d", os.time(), math.random(1, 1000000))
-        local tmp_body = string.format("%s\\autoclaim_curl_%s.body", tmp_dir, rnd)
-        local tmp_err  = string.format("%s\\autoclaim_curl_%s.err",  tmp_dir, rnd)
+        local tmp_body = fs.join(tmp_dir, "autoclaim_curl_" .. rnd .. ".body")
+        local tmp_err  = fs.join(tmp_dir, "autoclaim_curl_" .. rnd .. ".err")
 
         local cmdline = string.format(
             'curl.exe -sS -L --ssl-revoke-best-effort --max-time %d --retry 2 --retry-delay 1 ' ..
@@ -594,8 +588,8 @@ local function _curl_popen(url)
     local cmd, err_path
     if _IS_WIN then
         local tmp_dir = os.getenv("TEMP") or os.getenv("TMP") or "."
-        err_path = string.format("%s\\autoclaim_curl_popen_%d_%d.err",
-                                 tmp_dir, os.time(), math.random(1, 1000000))
+        err_path = fs.join(tmp_dir, string.format("autoclaim_curl_popen_%d_%d.err",
+                                 os.time(), math.random(1, 1000000)))
         cmd = 'curl.exe -sS -L --ssl-revoke-best-effort --max-time ' .. _CURL_TIMEOUT_S ..
               ' --retry 2 --retry-delay 1' ..
               ' -A ' .. UA_WIN ..
@@ -603,8 +597,8 @@ local function _curl_popen(url)
               ' -H "Accept-Language: en-US,en;q=0.9"' ..
               ' "' .. url .. '" 2> "' .. err_path .. '"'
     else
-        err_path = "/tmp/autoclaim_curl_popen_" .. os.time() .. "_" ..
-                   math.random(1, 1000000) .. ".err"
+        err_path = fs.join("/tmp", "autoclaim_curl_popen_" .. os.time() .. "_" ..
+                   math.random(1, 1000000) .. ".err")
         cmd = "curl -sS -L --max-time " .. _CURL_TIMEOUT_S ..
               " --retry 2 --retry-delay 1" ..
               " -A " .. UA_NIX ..
