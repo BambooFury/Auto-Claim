@@ -1,7 +1,7 @@
 local logger     = require("logger")
 local millennium = require("millennium")
 local fs          = require("fs")
-local cjson = require("cjson.safe")
+local cjson = require("json")
 local PLUGIN_DIR = (function()
     local src = debug.getinfo(1, "S").source or ""
     if src:sub(1, 1) == "@" then src = src:sub(2) end
@@ -172,8 +172,8 @@ end
 
 local function _is_valid_json_payload(payload, expected_kind)
     if type(payload) ~= "string" or payload == "" then return false end
-    local parsed = cjson.decode(payload)
-    if type(parsed) ~= "table" then return false end
+    local ok, parsed = pcall(cjson.decode, payload)
+    if not ok or type(parsed) ~= "table" then return false end
     if expected_kind == "array"  and not _is_array_table(parsed)  then return false end
     if expected_kind == "object" and not _is_object_table(parsed) then return false end
     return true
@@ -514,8 +514,8 @@ end
 
 local function _read_claim_locks()
     local raw = read_file(CLAIM_LOCK_FILE) or "{}"
-    local data = cjson.decode(raw)
-    if type(data) == "table" then return data end
+    local ok, data = pcall(cjson.decode, raw)
+    if ok and type(data) == "table" then return data end
     return {}
 end
 
