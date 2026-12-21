@@ -68,12 +68,15 @@ const PILL_STYLES = `
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  appearance: none !important;
+  -webkit-appearance: none !important;
   background: transparent !important;
+  background-image: none !important;
   border: none !important;
   box-shadow: none !important;
   color: var(--secondary-text-color, rgba(255, 255, 255, 0.5));
-  padding: 8px 16px;
-  font-size: 14px;
+  padding: 10px 18px;
+  font-size: 15px;
   font-weight: 400;
   cursor: pointer;
   white-space: nowrap;
@@ -83,6 +86,7 @@ const PILL_STYLES = `
 .autoclaim-pill:active,
 .autoclaim-pill.is-active {
   background: transparent !important;
+  background-image: none !important;
   border: none !important;
   box-shadow: none !important;
 }
@@ -543,7 +547,7 @@ function ManagerWindow(): React.JSX.Element | null {
           </div>
         </DialogHeader>
 
-        <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0', padding: '12px 24px 0', WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+        <div style={{ display: 'flex', justifyContent: 'flex-start', gap: '10px', padding: '12px 24px 0', WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
           {(['games', 'weekend', 'all'] as FilterMode[]).map((mode) => (
             <PillButton key={mode} active={filterMode === mode} onClick={() => update({ filterMode: mode })}>
               {t(FILTER_SHORT[mode])}
