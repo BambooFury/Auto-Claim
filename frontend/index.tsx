@@ -1,10 +1,11 @@
 import { definePlugin, toaster } from 'millennium';
 import React, { useEffect } from 'react';
+import { MdSettings } from './icons';
 import { runScan } from './scanner';
 import { scanFreeWeekend, WeekendGame } from './scanner/freeweekend';
 import { registerScanTrigger, setIndicatorEnabled, setNewGamesCount, setScanBusyState, setScanProgress } from './scanControl';
 import { setClaiming, setClaimed, setClaimFailed } from './claimState';
-import { registerManager } from './manager';
+import { ManagerSettingsTab, registerManager } from './manager';
 import { setupToolbar } from './toolbar';
 import { clearOwnershipCache, setOwnershipOwner } from './ownership';
 import { isSeen, isSeenOwnerReady, markSeen, resetSeenSet, setSeenOwner } from './seenSet';
@@ -851,5 +852,9 @@ export default definePlugin(() => {
     registerManager();
     setupToolbar();
   })();
-  return {};
+  return {
+    title: 'Auto Claim',
+    icon: <MdSettings />,
+    content: <ManagerSettingsTab />,
+  };
 });

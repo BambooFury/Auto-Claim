@@ -452,7 +452,7 @@ function GamesTab({ filterMode }: { filterMode: FilterMode }): React.JSX.Element
   );
 }
 
-function ManagerSettingsTab(): React.JSX.Element {
+export function ManagerSettingsTab(): React.JSX.Element {
   const [settings, update] = usePluginSettings();
 
   if (!settings) return <Spinner />;
