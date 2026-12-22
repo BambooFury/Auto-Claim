@@ -1,4 +1,4 @@
-import { findModule } from 'millennium';
+import { findModule, findModuleDetailsByExport, sleep } from 'millennium';
 import React, { useSyncExternalStore } from 'react';
 import { TbGift } from './icons';
 import { openManager } from './manager';
@@ -10,20 +10,43 @@ const log = (msg: string) => { logIPC({ payload: msg }).catch(() => {}); };
 const MAIN_WINDOW_NAME = 'SP Desktop_uid0';
 const CONTAINER_CLASS = 'autoclaim-toolbar-container';
 
+let steamTooltip: React.ComponentType<any> | null = null;
+let searchedSteamTooltip = false;
+
+function getSteamTooltip(): React.ComponentType<any> | null {
+  if (!searchedSteamTooltip) {
+    searchedSteamTooltip = true;
+    try {
+      steamTooltip = findModuleDetailsByExport((module) => {
+        const source = module?.toString?.() ?? '';
+        return source.includes('divProps') &&
+          source.includes('tooltipProps') &&
+          source.includes('toolTipContent') &&
+          source.includes('tool-tip-source');
+      })?.[1] ?? null;
+    } catch {}
+  }
+  return steamTooltip;
+}
+
 const TOOLBAR_STYLES = `
 .${CONTAINER_CLASS} {
-  display: flex;
+  position: absolute;
+  top: calc(50% - 2px);
+  right: 40px;
+  transform: translateY(-50%);
+  z-index: 100;
+  display: inline-flex;
   align-items: center;
-  flex-shrink: 0;
-  order: 999;
+  justify-content: center;
   -webkit-app-region: no-drag;
 }
 .${CONTAINER_CLASS} * {
   -webkit-app-region: no-drag;
 }
 .autoclaim-toolbar-button {
-  width: 34px;
-  height: 34px;
+  width: 32px;
+  height: 32px;
   min-width: unset;
   padding: 2px;
   box-sizing: border-box;
@@ -66,68 +89,73 @@ const TOOLBAR_STYLES = `
 
 function ToolbarButton(): React.JSX.Element {
   const count = useSyncExternalStore(subscribeScanState, getNewGamesCount);
-  return (
-    <button type="button" className="autoclaim-toolbar-button" onClick={openManager} title="Auto Claim">
-      <TbGift size={20} />
+  const Tooltip = getSteamTooltip();
+  const button = (
+    <button type="button" className="autoclaim-toolbar-button" onClick={openManager} title={Tooltip ? undefined : 'Auto Claim'}>
+      <TbGift size={17} />
       <span className={`autoclaim-toolbar-badge${count > 0 ? '' : ' is-hidden'}`} />
     </button>
   );
+
+  if (!Tooltip) return button;
+
+  return (
+    <Tooltip toolTipContent="Auto Claim">{button}</Tooltip>
+  );
 }
 
-const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-
-async function findElement(doc: Document, selector: string, timeoutMs = 25000): Promise<Element | undefined> {
+async function findElement(doc: Document, selector: string, timeoutMs = 25000): Promise<HTMLElement | undefined> {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
     try {
-      const el = doc.querySelector(selector);
-      if (el) return el;
+      const element = doc.querySelector(selector);
+      if (element) return element as HTMLElement;
     } catch {}
     await sleep(500);
   }
   return undefined;
 }
 
-
-async function tryPatch(doc: Document): Promise<boolean> {
-  const steamDesktop = findModule((e: any) => e.FocusBar) as Record<string, string> | undefined;
-  const steamPopupTab = findModule((e: any) => e.BrowserTabIcon) as Record<string, string> | undefined;
-  if (!steamDesktop?.URLBar && !steamPopupTab?.URLBar) {
-    return false;
-  }
-
-  const urlBar = await findElement(
-    doc,
-    `.${steamDesktop?.URLBar ?? steamPopupTab?.URLBar}, .${steamPopupTab?.URLBar ?? steamDesktop?.URLBar}`,
-  );
-  if (!urlBar) return false;
-  if (doc.querySelector(`.${CONTAINER_CLASS}`) !== null) return true;
-
-  const reactRootOwner = (window as any).SP_REACTDOM;
-  if (!reactRootOwner?.createRoot) {
-    return true;
-  }
-
-  const container = doc.createElement('div');
-  container.className = CONTAINER_CLASS;
-  urlBar.appendChild(container);
-
-  reactRootOwner.createRoot(container).render(<ToolbarButton />);
-
-  const observer = new MutationObserver(() => {
-    void patchUrlBar(doc);
-  });
-  observer.observe(urlBar, { childList: true, subtree: true });
-
-  return true;
-}
+const patchingDocuments = new WeakSet<Document>();
 
 export async function patchUrlBar(doc: Document): Promise<void> {
-  for (let attempt = 1; attempt <= 30; attempt++) {
-    try {
-      if (await tryPatch(doc)) return;
-    } catch {}
-    await sleep(1000);
+  if (patchingDocuments.has(doc) || doc.querySelector(`.${CONTAINER_CLASS}`)) return;
+  patchingDocuments.add(doc);
+
+  try {
+    const deadline = Date.now() + 30000;
+    let selectors: string[] = [];
+    while (Date.now() < deadline && selectors.length === 0) {
+      const steamDesktop = findModule((e: any) => e.FocusBar) as Record<string, string> | undefined;
+      const steamPopupTab = findModule((e: any) => e.BrowserTabIcon) as Record<string, string> | undefined;
+      selectors = [...new Set([steamDesktop?.URLBar, steamPopupTab?.URLBar].filter(Boolean))]
+        .map((className) => `.${className}`);
+      if (selectors.length === 0) await sleep(500);
+    }
+    if (selectors.length === 0) return;
+
+    const urlBar = await findElement(doc, selectors.join(', '));
+    if (!urlBar || doc.querySelector(`.${CONTAINER_CLASS}`)) return;
+
+    const reactRootOwner = findModule((module) => module.createRoot) as typeof import('react-dom/client') | undefined;
+    if (!reactRootOwner) return;
+
+    if (doc.defaultView?.getComputedStyle(urlBar).position === 'static') {
+      urlBar.style.position = 'relative';
+    }
+
+    const container = doc.createElement('div');
+    container.className = CONTAINER_CLASS;
+    urlBar.appendChild(container);
+
+    reactRootOwner.createRoot(container).render(<ToolbarButton />);
+
+    const observer = new MutationObserver(() => {
+      void patchUrlBar(doc);
+    });
+    observer.observe(urlBar, { childList: true, subtree: true });
+  } finally {
+    patchingDocuments.delete(doc);
   }
 }
 
@@ -140,15 +168,18 @@ function injectStyles(doc: Document): void {
 }
 
 async function onPopupCreated(popup: any): Promise<void> {
-  if (!popup?.m_popup?.document) return;
+  const doc = popup?.m_popup?.document as Document | undefined;
+  if (!doc) return;
 
   const isMainWindow = popup.m_strName === MAIN_WINDOW_NAME;
   const isBrowserPopup =
     popup.m_strName.includes('TabbedPopupBrowser') || popup.m_strName.includes('OverlayBrowser');
   if (!isMainWindow && !isBrowserPopup) return;
 
-  injectStyles(popup.m_popup.document);
-  void patchUrlBar(popup.m_popup.document);
+  if (!doc.documentElement?.isConnected) return;
+
+  injectStyles(doc);
+  void patchUrlBar(doc);
 }
 
 let callbackRegistered = false;

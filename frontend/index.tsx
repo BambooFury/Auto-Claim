@@ -1,10 +1,12 @@
-import { definePlugin, toaster } from 'millennium';
+import { definePlugin, sleep, toaster } from 'millennium';
+import type { BrowserView, BrowserViewPopup } from 'millennium';
 import React, { useEffect } from 'react';
+import { MdSettings } from './icons';
 import { runScan } from './scanner';
 import { scanFreeWeekend, WeekendGame } from './scanner/freeweekend';
 import { registerScanTrigger, setIndicatorEnabled, setNewGamesCount, setScanBusyState, setScanProgress } from './scanControl';
 import { setClaiming, setClaimed, setClaimFailed } from './claimState';
-import { registerManager } from './manager';
+import { ManagerSettingsTab, registerManager } from './manager';
 import { setupToolbar } from './toolbar';
 import { clearOwnershipCache, setOwnershipOwner } from './ownership';
 import { isSeen, isSeenOwnerReady, markSeen, resetSeenSet, setSeenOwner } from './seenSet';
@@ -153,30 +155,14 @@ function showFreeGameNotification(game: FreeGame, onClick: () => void, claimed =
 }
 
 async function addViaHiddenPopup(appid: number): Promise<boolean> {
-  const sc = (window as any).SteamClient;
-  const bv = sc?.BrowserView;
-  if (!bv || typeof bv.CreatePopup !== 'function') {
-    log(`[${appid}] hidden-popup: SteamClient.BrowserView.CreatePopup unavailable`);
-    return false;
-  }
+  const bv: BrowserView = window.SteamClient.BrowserView;
+  const storeUrl = `https://store.steampowered.com/app/${appid}/?cc=us&l=english`;
+  const popupResult: ReturnType<BrowserView['CreatePopup']> = bv.CreatePopup({
+    bOnlyAllowTrustedPopups: false,
+  });
 
-  let popupResult: { strCreateURL: string; browserView: any } | null = null;
-  try {
-    popupResult = bv.CreatePopup({
-      strInitialURL: `https://store.steampowered.com/app/${appid}/?cc=us&l=english`,
-      bOnlyAllowTrustedPopups: false,
-    });
-  } catch (e) {
-    log(`[${appid}] hidden-popup: CreatePopup threw: ${String(e)}`);
-    return false;
-  }
-
-  if (!popupResult || !popupResult.browserView) {
-    log(`[${appid}] hidden-popup: CreatePopup returned no browserView`);
-    return false;
-  }
-
-  const { strCreateURL, browserView: popup } = popupResult;
+  const strCreateURL = popupResult.strCreateURL;
+  const popup: BrowserViewPopup = popupResult.browserView;
 
   let popupWindow: Window | null = null;
   try {
@@ -187,8 +173,8 @@ async function addViaHiddenPopup(appid: number): Promise<boolean> {
     );
   } catch {}
 
-  try { popup.SetBounds(-32000, -32000, 400, 300); } catch {}
-  try { popup.SetFocus(false); } catch {}
+  popup.SetBounds(-32000, -32000, 400, 300);
+  popup.SetFocus(false);
 
   let claimTriggered = false;
   let succeeded = false;
@@ -196,59 +182,54 @@ async function addViaHiddenPopup(appid: number): Promise<boolean> {
   const triggerClaim = () => {
     if (claimTriggered) return;
     claimTriggered = true;
-    try {
-      const js =
-        `(function() {` +
-        `  try {` +
-        `    var sub = null;` +
-        `    var freeForm = null;` +
-        `    var forms = document.querySelectorAll('form');` +
-        `    for (var f = 0; f < forms.length; f++) {` +
-        `      var act = forms[f].getAttribute('action') || '';` +
-        `      if (act.indexOf('freelicense/addfreelicense') !== -1) {` +
-        `        var inp = forms[f].querySelector('input[name="subid"]');` +
-        `        if (inp && inp.value) { freeForm = forms[f]; sub = parseInt(inp.value, 10); break; }` +
-        `      }` +
-        `    }` +
-        `    var html = document.documentElement.outerHTML || '';` +
-        `    if (!sub) {` +
-        `      var pats = [` +
-        `        /data-ds-add-free-sub="(\\d+)"/,` +
-        `        /data-add-free-sub="(\\d+)"/,` +
-        `        /javascript:AddFreeLicense\\(\\s*(\\d+)\\s*\\)/,` +
-        `        /\\bAddFreeLicense\\(\\s*(\\d+)\\s*\\)/,` +
-        `      ];` +
-        `      for (var i = 0; i < pats.length && !sub; i++) {` +
-        `        var m = html.match(pats[i]);` +
-        `        if (m) sub = parseInt(m[1], 10);` +
-        `      }` +
-        `    }` +
-        `    if (!sub) { document.title = 'fgg:no_subid'; return; }` +
-        `    if (freeForm && typeof addToCart !== 'function' && typeof AddFreeLicense !== 'function') {` +
-        `      freeForm.submit();` +
-        `      document.title = 'fgg:form_submitted:' + sub;` +
-        `      return;` +
-        `    }` +
-        `    if (typeof AddFreeLicense === 'function') {` +
-        `      AddFreeLicense(sub);` +
-        `      document.title = 'fgg:addfreelicense_called:' + sub;` +
-        `    } else if (typeof addToCart === 'function') {` +
-        `      addToCart(sub);` +
-        `      document.title = 'fgg:addtocart_called:' + sub;` +
-        `    } else if (window.ShoppingCart && window.ShoppingCart.AddSubsToCart) {` +
-        `      window.ShoppingCart.AddSubsToCart([sub]);` +
-        `      document.title = 'fgg:shoppingcart_called:' + sub;` +
-        `    } else {` +
-        `      document.title = 'fgg:no_claim_global';` +
-        `    }` +
-        `  } catch (e) {` +
-        `    document.title = 'fgg:exception:' + (e && e.message ? e.message : String(e));` +
-        `  }` +
-        `})(); void 0;`;
-      popup.LoadURL(`javascript:${js}`);
-    } catch (e) {
-      log(`[${appid}] hidden-popup: addToCart trigger threw: ${String(e)}`);
+    const js = String.raw`(function() {
+  try {
+    var sub = null;
+    var freeForm = null;
+    var forms = document.querySelectorAll('form');
+    for (var f = 0; f < forms.length; f++) {
+      var act = forms[f].getAttribute('action') || '';
+      if (act.indexOf('freelicense/addfreelicense') !== -1) {
+        var inp = forms[f].querySelector('input[name="subid"]');
+        if (inp && inp.value) { freeForm = forms[f]; sub = parseInt(inp.value, 10); break; }
+      }
     }
+    var html = document.documentElement.outerHTML || '';
+    if (!sub) {
+      var pats = [
+        /data-ds-add-free-sub="(\d+)"/,
+        /data-add-free-sub="(\d+)"/,
+        /javascript:AddFreeLicense\(\s*(\d+)\s*\)/,
+        /\bAddFreeLicense\(\s*(\d+)\s*\)/,
+      ];
+      for (var i = 0; i < pats.length && !sub; i++) {
+        var m = html.match(pats[i]);
+        if (m) sub = parseInt(m[1], 10);
+      }
+    }
+    if (!sub) { document.title = 'fgg:no_subid'; return; }
+    if (freeForm && typeof addToCart !== 'function' && typeof AddFreeLicense !== 'function') {
+      freeForm.submit();
+      document.title = 'fgg:form_submitted:' + sub;
+      return;
+    }
+    if (typeof AddFreeLicense === 'function') {
+      AddFreeLicense(sub);
+      document.title = 'fgg:addfreelicense_called:' + sub;
+    } else if (typeof addToCart === 'function') {
+      addToCart(sub);
+      document.title = 'fgg:addtocart_called:' + sub;
+    } else if (window.ShoppingCart && window.ShoppingCart.AddSubsToCart) {
+      window.ShoppingCart.AddSubsToCart([sub]);
+      document.title = 'fgg:shoppingcart_called:' + sub;
+    } else {
+      document.title = 'fgg:no_claim_global';
+    }
+  } catch (e) {
+    document.title = 'fgg:exception:' + (e && e.message ? e.message : String(e));
+  }
+})(); void 0;`;
+    popup.LoadURL(`javascript:${js}`);
   };
 
   const onFinishedRequest = (currentURL: string) => {
@@ -256,21 +237,17 @@ async function addViaHiddenPopup(appid: number): Promise<boolean> {
       setTimeout(triggerClaim, 800);
     }
   };
-  try { popup.on?.('finished-request', onFinishedRequest); } catch {}
+  popup.on('finished-request', onFinishedRequest);
 
   setTimeout(() => {
-    try {
-      if (typeof popup.LoadURL === 'function') {
-        popup.LoadURL(`https://store.steampowered.com/app/${appid}/?cc=us&l=english`);
-      }
-    } catch {}
+    popup.LoadURL(storeUrl);
   }, 500);
 
   const TIMEOUT_MS = 10_000;
   const POLL_MS = 500;
   const polls = Math.floor(TIMEOUT_MS / POLL_MS);
   for (let i = 0; i < polls; i++) {
-    await new Promise((r) => setTimeout(r, POLL_MS));
+    await sleep(POLL_MS);
     if (await ownershipConfirmed(appid)) {
       succeeded = true;
       break;
@@ -280,7 +257,7 @@ async function addViaHiddenPopup(appid: number): Promise<boolean> {
   if (!succeeded) {
     if (claimTriggered) {
       for (let i = 0; i < 10; i++) {
-        await new Promise((r) => setTimeout(r, 1000));
+        await sleep(1000);
         if (await ownershipConfirmed(appid)) { succeeded = true; break; }
       }
       if (!succeeded) {
@@ -291,14 +268,12 @@ async function addViaHiddenPopup(appid: number): Promise<boolean> {
     }
   }
 
-  try { popup.off?.('finished-request', onFinishedRequest); } catch {}
+  popup.off('finished-request', onFinishedRequest);
 
   try {
     if (popupWindow && !popupWindow.closed) popupWindow.close();
   } catch {}
-  try {
-    if (typeof bv.Destroy === 'function') bv.Destroy(popup);
-  } catch {}
+  bv.Destroy(popup);
 
   return succeeded;
 }
@@ -328,18 +303,25 @@ async function addGameToLibrary(appid: number): Promise<boolean> {
   }
 }
 
-async function waitForSteamReady(): Promise<void> {
-  await Promise.race([
-    new Promise<void>((resolve) => {
-      const check = () => {
-        if ((window as any).appStore) resolve();
-        else setTimeout(check, 1000);
-      };
-      check();
-    }),
-    new Promise<void>((resolve) => setTimeout(resolve, 30000)),
-  ]);
-  await new Promise((r) => setTimeout(r, 3000));
+let steamReadyPromise: Promise<void> | undefined;
+
+function waitForSteamReady(): Promise<void> {
+  if (!steamReadyPromise) {
+    steamReadyPromise = (async () => {
+      await Promise.race([
+        new Promise<void>((resolve) => {
+          const check = () => {
+            if ((window as any).appStore) resolve();
+            else setTimeout(check, 1000);
+          };
+          check();
+        }),
+        new Promise<void>((resolve) => setTimeout(resolve, 30000)),
+      ]);
+      await sleep(3000);
+    })();
+  }
+  return steamReadyPromise;
 }
 
 const SCAN_NAME_BLOCKLIST: RegExp[] = [
@@ -412,7 +394,7 @@ async function startPolling(): Promise<void> {
         if (added) _globalGrabbedAppids.add(game.appid);
         return;
       } catch {
-        await new Promise((r) => setTimeout(r, 2000));
+        await sleep(2000);
       }
     }
     if (added) grabbedSet.add(game.appid);
@@ -430,7 +412,7 @@ async function startPolling(): Promise<void> {
     const confirmOwned = async (): Promise<boolean> => {
       if (isAlreadyInLibrary(game.appid)) return true;
       if (apiOwned === null || !apiOwned.has(game.appid)) return false;
-      await new Promise((r) => setTimeout(r, 2000));
+      await sleep(2000);
       const again = await isAppOwned(game.appid, true);
       return again === true;
     };
@@ -599,7 +581,7 @@ async function startPolling(): Promise<void> {
         markSeen(g.appid);
         dlog(`Free weekend detected: ${g.name} (${g.appid})`);
         showWeekendNotification(g);
-        await new Promise((r) => setTimeout(r, 1500));
+        await sleep(1500);
       }
     } catch (e) {
       log(`runWeekendScan error: ${String(e)}`);
@@ -635,7 +617,7 @@ async function startPolling(): Promise<void> {
           );
           for (const game of games) {
             await processGame(game, apiOwned);
-            await new Promise((r) => setTimeout(r, 1500));
+            await sleep(1500);
           }
           cachedOk = games.length > 0;
         } catch {}
@@ -670,7 +652,7 @@ async function startPolling(): Promise<void> {
       );
       for (const game of games) {
         await processGame(game, apiOwned);
-        await new Promise((r) => setTimeout(r, 1500));
+        await sleep(1500);
       }
       void _updateNewGamesIndicator();
       return true;
@@ -847,9 +829,14 @@ export default definePlugin(() => {
     try {
       await (window as any).App?.WaitForServicesInitialized?.();
     } catch {}
+    await waitForSteamReady();
     void startPolling();
     registerManager();
     setupToolbar();
   })();
-  return {};
+  return {
+    title: 'Auto Claim',
+    icon: <MdSettings />,
+    content: <ManagerSettingsTab />,
+  };
 });
