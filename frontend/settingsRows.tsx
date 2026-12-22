@@ -67,6 +67,7 @@ export function SettingsRows({
   return (
     <>
       <ToggleField
+        layout="below"
         label={t('Auto-add to library')}
         description={t('Claim free games automatically on scan. When off, you only get notifications.')}
         checked={settings.autoAdd}
@@ -74,6 +75,7 @@ export function SettingsRows({
       />
 
       <ToggleField
+        layout="below"
         label={t('Notify on grab')}
         description={t('Show a toast when a game is added to your library.')}
         checked={settings.notifyOnGrab}
@@ -81,6 +83,7 @@ export function SettingsRows({
       />
 
       <ToggleField
+        layout="below"
         label={t('Hide owned games')}
         description={t("Don't show games you already own in the manager.")}
         checked={settings.hideOwned}
@@ -88,6 +91,7 @@ export function SettingsRows({
       />
 
       <ToggleField
+        layout="below"
         label={t('Interface language')}
         description={t('The plugin uses your Steam language.')}
         checked={settings.localized !== false}
@@ -98,6 +102,7 @@ export function SettingsRows({
       />
 
       <ToggleField
+        layout="below"
         label={t('New games indicator')}
         description={t('Show a red dot on the gift button when new free games are found.')}
         checked={settings.showIndicator}

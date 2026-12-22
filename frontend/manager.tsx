@@ -485,7 +485,7 @@ export function ManagerSettingsTab(): React.JSX.Element {
   if (!settings) return <Spinner />;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', padding: '12px 24px', flex: 1, minHeight: 0, overflowY: 'auto' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', padding: '12px 8px', flex: 1, minHeight: 0, overflowY: 'auto', width: '100%', boxSizing: 'border-box' }}>
       <SettingsRows settings={settings} update={update} />
       <ButtonItem
         layout="below"
@@ -521,7 +521,7 @@ function ManagerWindow(): React.JSX.Element | null {
       minWidth={640}
       minHeight={420}
       resizable
-      saveDimensionsKey="autoClaimManager"
+      saveDimensionsKey="autoClaimManagerV2"
     >
       <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
         <style>{PILL_STYLES}</style>
