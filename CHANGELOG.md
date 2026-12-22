@@ -1,5 +1,33 @@
 # Changelog
 
+## [2.4.1](https://github.com/BambooFury/Auto-Claim/compare/v2.4.0...v2.4.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* delay toolbar button until Steam loads ([a564372](https://github.com/BambooFury/Auto-Claim/commit/a5643724239ce5d57762f36fd7e78877a729a6cb))
+* expose settings in Millennium sidebar ([5af7dc6](https://github.com/BambooFury/Auto-Claim/commit/5af7dc6f268af7b4adb0207d81d2fd019e25216c))
+* fit manager tab labels ([df5b11f](https://github.com/BambooFury/Auto-Claim/commit/df5b11fbe9405bcc06cba90f6192ad8432bdc44a))
+* improve settings sidebar layout ([b94eb7c](https://github.com/BambooFury/Auto-Claim/commit/b94eb7c35406d0ade3d8d8368213acc626a0c80d))
+* join temporary backend paths ([f145b26](https://github.com/BambooFury/Auto-Claim/commit/f145b2663d9bd912798fb59693dcb87e32cbece3))
+* register claim listener before store load ([8104563](https://github.com/BambooFury/Auto-Claim/commit/8104563d44b5aa2c4375cf4efbb095022ae3e9dd))
+* remove pill button backgrounds ([b1ed3dd](https://github.com/BambooFury/Auto-Claim/commit/b1ed3ddd1a8d5f78f0550917cccb7486e5ed80c5))
+* simplify hidden claim script ([3a3022b](https://github.com/BambooFury/Auto-Claim/commit/3a3022b75830ef8278bfec837a3a2be16db7a7e8))
+* space manager navigation buttons ([302d69f](https://github.com/BambooFury/Auto-Claim/commit/302d69ff53e5d7e4c63d5a40b8b90167b8530503))
+* use built-in Millennium JSON module ([0fa6770](https://github.com/BambooFury/Auto-Claim/commit/0fa6770b423cba83baa1df5cd56af337104d34a7))
+* use Millennium JSON decoder ([fc2bff7](https://github.com/BambooFury/Auto-Claim/commit/fc2bff79333dc4caf07e303a7141531da8dde23c))
+* use portable backend paths ([410ed48](https://github.com/BambooFury/Auto-Claim/commit/410ed4870841bf3677eca0b90e25d5dcde5168b5))
+* use Steam dialog components ([c944f7c](https://github.com/BambooFury/Auto-Claim/commit/c944f7cff21094bc2a39bcb9f45efdf23cf195c5))
+* use Steam tooltip on toolbar button ([befaf96](https://github.com/BambooFury/Auto-Claim/commit/befaf96d582678a85995155c3945b262646b489d))
+* use typed Steam APIs ([1aa9b75](https://github.com/BambooFury/Auto-Claim/commit/1aa9b751dfecd0c5f454d8f61c9a31852ca2535c))
+* wait for Steam before adding toolbar button ([8276e66](https://github.com/BambooFury/Auto-Claim/commit/8276e66ac3d314a0cbc95af5b638f12baf09644a))
+
+
+### Refactoring
+
+* simplify BrowserView load call ([5008790](https://github.com/BambooFury/Auto-Claim/commit/5008790213c8eb038cb010e1c8aea51401b58dfa))
+* type BrowserView popup ([ba56e2b](https://github.com/BambooFury/Auto-Claim/commit/ba56e2b163d67c552619b3c89185f6ca0337e79f))
+
 ## [2.4.0](https://github.com/BambooFury/Auto-Claim/compare/v2.3.1...v2.4.0) (2026-11-07)
 
 
