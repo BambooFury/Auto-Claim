@@ -11,6 +11,7 @@ import {
   normalizeSettings,
 } from './config';
 import { loadSettingsIPC, saveSettingsIPC } from './ipc';
+import { notifyScanIntervalChanged } from './scanControl';
 import { getLocalizationVersion, setLocalizationEnabled, subscribeLocalization, t } from './i18n';
 
 export function useLocalization(): number {
@@ -46,7 +47,11 @@ export function usePluginSettings(): [PluginSettings | null, (patch: Partial<Plu
           try { current = JSON.parse(raw || '{}'); } catch {}
           const merged = { ...current, ...patch };
           return saveSettingsIPC({ payload: JSON.stringify(merged) })
-            .then(() => setSettings(normalizeSettings(merged)));
+            .then(() => {
+              const saved = normalizeSettings(merged);
+              setSettings(saved);
+              if (patch.pollIntervalMin !== undefined) notifyScanIntervalChanged(saved.pollIntervalMin);
+            });
         })
         .catch(() => {});
       return next;

@@ -28,13 +28,13 @@ import {
   loadOwnedFromGrabbed,
   loadSettingsIPC,
 } from './ipc';
-import { getScanProgress, isScanBusy, requestManualScan, resetNewGamesCount, subscribeScanProgress, subscribeScanState, type ScanProgressState } from './scanControl';
+import { getNextScanTime, getScanProgress, isScanBusy, requestManualScan, resetNewGamesCount, subscribeScanProgress, subscribeScanState, type ScanProgressState } from './scanControl';
 import { subscribeClaimState, getClaimSnapshot } from './claimState';
 import { SettingsRows, useLocalization, usePluginSettings } from './settingsRows';
 import { SteamDialog } from './steamDialog';
 import { logIPC } from './ipc';
 import { markAllSeen } from './seenSet';
-import { t } from './i18n';
+import { currentLocale, t } from './i18n';
 
 const log = (msg: string) => { logIPC({ payload: msg }).catch(() => {}); };
 
@@ -282,7 +282,32 @@ function GameRow({ game, owned, claimStatus }: { game: FreeGame; owned: boolean;
   );
 }
 
+function formatScanCountdown(ms: number): string {
+  const seconds = Math.max(0, Math.ceil(ms / 1000));
+  const units: Array<[number, 'hour' | 'minute' | 'second']> = [
+    [Math.floor(seconds / 3600), 'hour'],
+    [Math.floor((seconds % 3600) / 60), 'minute'],
+    [seconds % 60, 'second'],
+  ];
+  return units
+    .filter(([value, unit]) => value > 0 || unit === 'second')
+    .map(([value, unit]) => new Intl.NumberFormat(currentLocale(), {
+      style: 'unit', unit, unitDisplay: 'short',
+    }).format(value))
+    .join(' ');
+}
+
 function EmptyState(): React.JSX.Element {
+  const nextScan = useSyncExternalStore(subscribeScanState, getNextScanTime);
+  const [now, setNow] = useState(Date.now);
+
+  useEffect(() => {
+    if (nextScan === null) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [nextScan]);
+
   return (
     <div
       style={{
@@ -307,6 +332,11 @@ function EmptyState(): React.JSX.Element {
       >
         {t("You're all caught up")}
       </div>
+      {nextScan !== null && (
+        <div style={{ fontSize: '13px', marginTop: '-10px', color: 'var(--secondary-text-color, rgba(255,255,255,0.5))' }}>
+          {t('Next scan in {time}', { time: formatScanCountdown(nextScan - now) })}
+        </div>
+      )}
     </div>
   );
 }
