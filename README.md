@@ -32,9 +32,9 @@
 
 ## Installation
 
-1. Install [Millennium](https://steambrew.app)
+1. Install [**Millennium**](https://steambrew.app/)
 2. Open **Millennium** in the Steam menu
-3. Install **Auto Claim** from the plugin store, or download `auto-claim.star` from [Releases](https://github.com/BambooFury/Auto-Claim/releases) and drop it into `<Steam>/millennium/plugins/`
+3. Choose **Install the plugin** and paste the plugin ID
 4. Restart Steam
 
 ## How it works
