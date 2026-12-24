@@ -10,7 +10,7 @@ import {
   routerHook,
 } from 'millennium';
 import React, { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { MdCheck, MdOpenInNew, MdRadar, MdRefresh, MdSettings, MdSportsEsports, MdStorefront } from './icons';
+import { MdCheck, MdCheckCircle, MdOpenInNew, MdRadar, MdRefresh, MdSettings, MdSportsEsports, MdStorefront } from './icons';
 import {
   DEFAULT_SETTINGS,
   type FilterMode,
@@ -285,8 +285,10 @@ function EmptyState(): React.JSX.Element {
         justifyContent: 'center',
         padding: '40px 24px',
         textAlign: 'center',
+        gap: '18px',
       }}
     >
+      <MdCheckCircle size={38} color="var(--color-online, #5dc26a)" />
       <div
         style={{
           fontSize: '17px',
