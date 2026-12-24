@@ -1,10 +1,9 @@
 import { definePlugin, sleep, toaster } from 'millennium';
 import type { BrowserView, BrowserViewPopup } from 'millennium';
 import React, { useEffect } from 'react';
-import { MdSettings } from './icons';
 import { runScan } from './scanner';
 import { scanFreeWeekend, WeekendGame } from './scanner/freeweekend';
-import { registerScanTrigger, setIndicatorEnabled, setNewGamesCount, setScanBusyState, setScanProgress } from './scanControl';
+import { registerScanTrigger, setIndicatorEnabled, setNewGamesCount, setScanBusyState, setScanProgress, setNextScanTime, subscribeScanIntervalChanges } from './scanControl';
 import { setClaiming, setClaimed, setClaimFailed } from './claimState';
 import { ManagerSettingsTab, registerManager } from './manager';
 import { setupToolbar } from './toolbar';
@@ -90,6 +89,7 @@ async function _updateNewGamesIndicator(): Promise<void> {
 const _autoclaimIntervals: Array<ReturnType<typeof setInterval>> = [];
 let _autoclaimNextScanTimer: ReturnType<typeof setTimeout> | null = null;
 let _autoclaimPollingStarted = false;
+let _unsubscribeScanInterval: (() => void) | null = null;
 
 function _trackInterval(fn: () => void, ms: number): ReturnType<typeof setInterval> {
   const id = setInterval(fn, ms);
@@ -98,6 +98,9 @@ function _trackInterval(fn: () => void, ms: number): ReturnType<typeof setInterv
 }
 
 function _clearAutoclaimTimers(): void {
+  _unsubscribeScanInterval?.();
+  _unsubscribeScanInterval = null;
+  setNextScanTime(null);
   while (_autoclaimIntervals.length) {
     const id = _autoclaimIntervals.pop();
     if (id !== undefined) clearInterval(id);
@@ -346,6 +349,7 @@ async function startPolling(): Promise<void> {
   void _updateNewGamesIndicator();
 
   let settings: PluginSettings = DEFAULT_SETTINGS;
+  let schedulerReady = false;
   const isDailyModeNow = () => settings.pollIntervalMin >= DAILY_MODE_MIN;
   let lastDailyScanTs = 0;
   let grabbedSet = new Set<number>();
@@ -361,8 +365,7 @@ async function startPolling(): Promise<void> {
       withTimeout(loadSettings(), 3000, '{}'),
       withTimeout(loadGrabbed(), 3000, '[]'),
     ]);
-    try { settings = normalizeSettings(JSON.parse(sRaw || '{}')); } catch {}
-    setLocalizationEnabled(settings.localized !== false);
+    try { applySettings(normalizeSettings(JSON.parse(sRaw || '{}'))); } catch {}
     try {
       const list: GrabbedEntry[] = JSON.parse(gRaw || '[]');
       grabbedSet = new Set(list.filter((e) => e.added !== false).map((e) => e.appid));
@@ -779,23 +782,26 @@ async function startPolling(): Promise<void> {
   _trackInterval(async () => {
     try {
       const sRaw = await withTimeout(loadSettings(), 3000, '{}');
-      settings = normalizeSettings(JSON.parse(sRaw || '{}'));
-      setIndicatorEnabled(settings.showIndicator);
-      setLocalizationEnabled(settings.localized !== false);
+      applySettings(normalizeSettings(JSON.parse(sRaw || '{}')));
     } catch {}
   }, 30000);
 
-  const scheduleNext = (retryDelay?: number) => {
+  let scheduleVersion = 0;
+  const scheduleNext = (retryDelay?: number, resetDaily = false) => {
+    const version = ++scheduleVersion;
     if (_autoclaimNextScanTimer) clearTimeout(_autoclaimNextScanTimer);
 
     if (!retryDelay && settings.pollIntervalMin >= DAILY_MODE_MIN) {
       const now = Date.now();
-      const base = lastDailyScanTs > 0 ? lastDailyScanTs : now;
+      const base = !resetDaily && lastDailyScanTs > 0 ? lastDailyScanTs : now;
       const interval = Math.max(60 * 1000, base + DAILY_INTERVAL_MS - now);
       dlog(`Next daily scan in ${Math.round(interval / 60000)} min`);
+      setNextScanTime(Date.now() + interval);
       _autoclaimNextScanTimer = setTimeout(async () => {
+        setNextScanTime(null);
         _autoclaimNextScanTimer = null;
         const ok = await triggerScan('daily scheduled');
+        if (version !== scheduleVersion) return;
         if (!ok) scheduleNext(5 * 60 * 1000);
         else scheduleNext();
       }, interval);
@@ -808,9 +814,12 @@ async function startPolling(): Promise<void> {
     } else {
       dlog(`Next scan in ${settings.pollIntervalMin} min`);
     }
+    setNextScanTime(Date.now() + interval);
     _autoclaimNextScanTimer = setTimeout(async () => {
+      setNextScanTime(null);
       _autoclaimNextScanTimer = null;
       const ok = await triggerScan(retryDelay ? 'retry after failure' : 'scheduled');
+      if (version !== scheduleVersion) return;
       if (!ok) {
         const next = Math.min((retryDelay ?? 60000) * 2.5, (settings.pollIntervalMin || MIN_POLL_INTERVAL_MIN) * 60 * 1000);
         scheduleNext(next);
@@ -819,6 +828,18 @@ async function startPolling(): Promise<void> {
       }
     }, interval);
   };
+  function applySettings(next: PluginSettings): void {
+    const intervalChanged = settings.pollIntervalMin !== next.pollIntervalMin;
+    settings = next;
+    setIndicatorEnabled(settings.showIndicator);
+    setLocalizationEnabled(settings.localized !== false);
+    if (intervalChanged && schedulerReady) scheduleNext(undefined, true);
+  }
+
+  schedulerReady = true;
+  _unsubscribeScanInterval = subscribeScanIntervalChanges((minutes) => {
+    applySettings({ ...settings, pollIntervalMin: minutes });
+  });
   scheduleNext();
 
   window.addEventListener('beforeunload', _clearAutoclaimTimers, { once: true });
@@ -836,7 +857,7 @@ export default definePlugin(() => {
   })();
   return {
     title: 'Auto Claim',
-    icon: <MdSettings />,
+    icon: <></>,
     content: <ManagerSettingsTab />,
   };
 });

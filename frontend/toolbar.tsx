@@ -31,26 +31,41 @@ function getSteamTooltip(): React.ComponentType<any> | null {
 
 const TOOLBAR_STYLES = `
 .${CONTAINER_CLASS} {
-  position: absolute;
-  top: calc(50% - 2px);
-  right: 40px;
-  transform: translateY(-50%);
-  z-index: 100;
-  display: inline-flex;
+  margin-left: auto;
+  margin-right: 0.5rem;
+  flex-shrink: 0;
   align-items: center;
-  justify-content: center;
+  display: flex;
   -webkit-app-region: no-drag;
 }
 .${CONTAINER_CLASS} * {
   -webkit-app-region: no-drag;
 }
-.autoclaim-toolbar-button {
-  width: 32px;
-  height: 32px;
-  min-width: unset;
-  padding: 2px;
-  box-sizing: border-box;
+.${CONTAINER_CLASS}:has(~ .extensions-bar-container) {
+  margin-right: 0;
+}
+.${CONTAINER_CLASS} ~ .extensions-bar-container {
+  margin-left: 0 !important;
+}
+.autoclaim-toolbar-group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
   border: 1px solid transparent;
+  border-radius: 1rem;
+  transition: border 0.2s ease;
+}
+.autoclaim-toolbar-group:hover {
+  border-color: gray;
+}
+.autoclaim-toolbar-button {
+  width: 31px;
+  height: 31px;
+  min-width: unset;
+  min-height: unset;
+  padding: 0;
+  box-sizing: border-box;
+  border: none;
   border-radius: 50%;
   position: relative;
   cursor: pointer;
@@ -58,19 +73,17 @@ const TOOLBAR_STYLES = `
   align-items: center;
   justify-content: center;
   background: transparent;
-  color: var(--main-text-color, inherit);
-  transition: background 0.2s ease, border 0.2s ease;
+  color: gray;
+  transition: background 0.2s ease;
 }
 .autoclaim-toolbar-button:hover {
   background: rgba(255, 255, 255, 0.2);
-  border-color: gray;
 }
 .autoclaim-toolbar-button svg {
   display: block;
-  opacity: 0.7;
-}
-.autoclaim-toolbar-button:hover svg {
-  opacity: 1;
+  width: 20px;
+  height: 20px;
+  flex: none;
 }
 .autoclaim-toolbar-badge {
   position: absolute;
@@ -92,26 +105,34 @@ function ToolbarButton(): React.JSX.Element {
   const Tooltip = getSteamTooltip();
   const button = (
     <button type="button" className="autoclaim-toolbar-button" onClick={openManager} title={Tooltip ? undefined : 'Auto Claim'}>
-      <TbGift size={17} />
+      <TbGift size={20} />
       <span className={`autoclaim-toolbar-badge${count > 0 ? '' : ' is-hidden'}`} />
     </button>
   );
 
-  if (!Tooltip) return button;
-
   return (
-    <Tooltip toolTipContent="Auto Claim">{button}</Tooltip>
+    <div className="autoclaim-toolbar-group">
+      {Tooltip ? <Tooltip toolTipContent="Auto Claim">{button}</Tooltip> : button}
+    </div>
   );
 }
 
 async function findElement(doc: Document, selector: string, timeoutMs = 25000): Promise<HTMLElement | undefined> {
   const start = Date.now();
+  let previous: HTMLElement | null = null;
   while (Date.now() - start < timeoutMs) {
     try {
-      const element = doc.querySelector(selector);
-      if (element) return element as HTMLElement;
+      const element = doc.querySelector<HTMLElement>(selector);
+      const style = element && doc.defaultView?.getComputedStyle(element);
+      const rect = element?.getBoundingClientRect();
+      if (element && style?.display !== 'none' && style?.visibility !== 'hidden' && rect && rect.width > 0 && rect.height > 0) {
+        if (previous === element) return element;
+        previous = element;
+      } else {
+        previous = null;
+      }
     } catch {}
-    await sleep(500);
+    await sleep(100);
   }
   return undefined;
 }
@@ -140,20 +161,29 @@ export async function patchUrlBar(doc: Document): Promise<void> {
     const reactRootOwner = findModule((module) => module.createRoot) as typeof import('react-dom/client') | undefined;
     if (!reactRootOwner) return;
 
-    if (doc.defaultView?.getComputedStyle(urlBar).position === 'static') {
-      urlBar.style.position = 'relative';
-    }
-
     const container = doc.createElement('div');
     container.className = CONTAINER_CLASS;
-    urlBar.appendChild(container);
+    const placeContainer = () => {
+      const extensions = urlBar.querySelector(':scope > .extensions-bar-container');
+      if (extensions && container.nextElementSibling !== extensions) {
+        urlBar.insertBefore(container, extensions);
+      } else if (!container.isConnected) {
+        urlBar.appendChild(container);
+      }
+    };
+    placeContainer();
 
     reactRootOwner.createRoot(container).render(<ToolbarButton />);
 
     const observer = new MutationObserver(() => {
+      if (container.isConnected) {
+        placeContainer();
+        return;
+      }
+      observer.disconnect();
       void patchUrlBar(doc);
     });
-    observer.observe(urlBar, { childList: true, subtree: true });
+    observer.observe(doc.documentElement, { childList: true, subtree: true });
   } finally {
     patchingDocuments.delete(doc);
   }

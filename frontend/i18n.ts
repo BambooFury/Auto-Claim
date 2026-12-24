@@ -64,7 +64,7 @@ export function subscribeLocalization(fn: () => void): () => void {
 }
 
 export function currentLocale(): string {
-  return LOCALES[LANG] ?? 'en-US';
+  return localized ? (LOCALES[LANG] ?? 'en-US') : 'en-US';
 }
 
 export function t(s: string, vars?: Record<string, string | number>): string {

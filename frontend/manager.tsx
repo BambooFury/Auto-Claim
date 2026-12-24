@@ -28,13 +28,13 @@ import {
   loadOwnedFromGrabbed,
   loadSettingsIPC,
 } from './ipc';
-import { getScanProgress, isScanBusy, requestManualScan, resetNewGamesCount, subscribeScanProgress, subscribeScanState, type ScanProgressState } from './scanControl';
+import { getNextScanTime, getScanProgress, isScanBusy, requestManualScan, resetNewGamesCount, subscribeScanProgress, subscribeScanState, type ScanProgressState } from './scanControl';
 import { subscribeClaimState, getClaimSnapshot } from './claimState';
 import { SettingsRows, useLocalization, usePluginSettings } from './settingsRows';
 import { SteamDialog } from './steamDialog';
 import { logIPC } from './ipc';
 import { markAllSeen } from './seenSet';
-import { t } from './i18n';
+import { currentLocale, t } from './i18n';
 
 const log = (msg: string) => { logIPC({ payload: msg }).catch(() => {}); };
 
@@ -116,6 +116,14 @@ function PillButton({ active, onClick, children }: { active: boolean; onClick: (
     >
       {children}
     </DialogButton>
+  );
+}
+
+function LoadingIndicator(): React.JSX.Element {
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 1, minHeight: '48px' }}>
+      <Spinner style={{ width: '24px', height: '24px', flex: '0 0 24px' }} />
+    </div>
   );
 }
 
@@ -274,7 +282,32 @@ function GameRow({ game, owned, claimStatus }: { game: FreeGame; owned: boolean;
   );
 }
 
+function formatScanCountdown(ms: number): string {
+  const seconds = Math.max(0, Math.ceil(ms / 1000));
+  const units: Array<[number, 'hour' | 'minute' | 'second']> = [
+    [Math.floor(seconds / 3600), 'hour'],
+    [Math.floor((seconds % 3600) / 60), 'minute'],
+    [seconds % 60, 'second'],
+  ];
+  return units
+    .filter(([value, unit]) => value > 0 || unit === 'second')
+    .map(([value, unit]) => new Intl.NumberFormat(currentLocale(), {
+      style: 'unit', unit, unitDisplay: 'short',
+    }).format(value))
+    .join(' ');
+}
+
 function EmptyState(): React.JSX.Element {
+  const nextScan = useSyncExternalStore(subscribeScanState, getNextScanTime);
+  const [now, setNow] = useState(Date.now);
+
+  useEffect(() => {
+    if (nextScan === null) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [nextScan]);
+
   return (
     <div
       style={{
@@ -285,6 +318,7 @@ function EmptyState(): React.JSX.Element {
         justifyContent: 'center',
         padding: '40px 24px',
         textAlign: 'center',
+        gap: '18px',
       }}
     >
       <MdCheckCircle size={38} color="var(--color-online, #5dc26a)" />
@@ -294,24 +328,15 @@ function EmptyState(): React.JSX.Element {
           fontWeight: 700,
           letterSpacing: '0.3px',
           color: 'var(--main-text-color, #ffffff)',
-          marginTop: '18px',
         }}
       >
         {t("You're all caught up")}
       </div>
-      <div
-        style={{
-          fontSize: '12.5px',
-          lineHeight: 1.7,
-          color: 'var(--secondary-text-color, rgba(255,255,255,0.5))',
-          maxWidth: '360px',
-          marginTop: '8px',
-        }}
-      >
-        {t('There are no free games to show right now.')}
-        <br />
-        {t('New giveaways appear all the time — run a scan anytime to check the store again.')}
-      </div>
+      {nextScan !== null && (
+        <div style={{ fontSize: '13px', marginTop: '-10px', color: 'var(--secondary-text-color, rgba(255,255,255,0.5))' }}>
+          {t('Next scan in {time}', { time: formatScanCountdown(nextScan - now) })}
+        </div>
+      )}
     </div>
   );
 }
@@ -414,7 +439,7 @@ function GamesTab({ filterMode }: { filterMode: FilterMode }): React.JSX.Element
   return (
     <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, padding: '10px 24px 14px' }}>
       {!loaded ? (
-        <Spinner />
+        <LoadingIndicator />
       ) : visible.length === 0 ? (
         <EmptyState />
       ) : (
@@ -482,7 +507,7 @@ function GamesTab({ filterMode }: { filterMode: FilterMode }): React.JSX.Element
 export function ManagerSettingsTab(): React.JSX.Element {
   const [settings, update] = usePluginSettings();
 
-  if (!settings) return <Spinner />;
+  if (!settings) return <LoadingIndicator />;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', padding: '12px 8px', flex: 1, minHeight: 0, overflowY: 'auto', width: '100%', boxSizing: 'border-box' }}>
@@ -557,7 +582,10 @@ function ManagerWindow(): React.JSX.Element | null {
 
         <div style={{ display: 'flex', justifyContent: 'flex-start', gap: '10px', padding: '12px 24px 0', WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
           {(['games', 'weekend', 'all'] as FilterMode[]).map((mode) => (
-            <PillButton key={mode} active={filterMode === mode} onClick={() => update({ filterMode: mode })}>
+            <PillButton key={mode} active={filterMode === mode} onClick={() => {
+              setActiveTab('games');
+              update({ filterMode: mode });
+            }}>
               {t(FILTER_SHORT[mode])}
             </PillButton>
           ))}
