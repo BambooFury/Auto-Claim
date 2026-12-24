@@ -119,6 +119,14 @@ function PillButton({ active, onClick, children }: { active: boolean; onClick: (
   );
 }
 
+function LoadingIndicator(): React.JSX.Element {
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 1, minHeight: '48px' }}>
+      <Spinner style={{ width: '24px', height: '24px', flex: '0 0 24px' }} />
+    </div>
+  );
+}
+
 function OwnedBadge(): React.JSX.Element {
   return (
     <div
@@ -401,7 +409,7 @@ function GamesTab({ filterMode }: { filterMode: FilterMode }): React.JSX.Element
   return (
     <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, padding: '10px 24px 14px' }}>
       {!loaded ? (
-        <Spinner />
+        <LoadingIndicator />
       ) : visible.length === 0 ? (
         <EmptyState />
       ) : (
@@ -469,7 +477,7 @@ function GamesTab({ filterMode }: { filterMode: FilterMode }): React.JSX.Element
 export function ManagerSettingsTab(): React.JSX.Element {
   const [settings, update] = usePluginSettings();
 
-  if (!settings) return <Spinner />;
+  if (!settings) return <LoadingIndicator />;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', padding: '12px 8px', flex: 1, minHeight: 0, overflowY: 'auto', width: '100%', boxSizing: 'border-box' }}>
@@ -544,7 +552,10 @@ function ManagerWindow(): React.JSX.Element | null {
 
         <div style={{ display: 'flex', justifyContent: 'flex-start', gap: '10px', padding: '12px 24px 0', WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
           {(['games', 'weekend', 'all'] as FilterMode[]).map((mode) => (
-            <PillButton key={mode} active={filterMode === mode} onClick={() => update({ filterMode: mode })}>
+            <PillButton key={mode} active={filterMode === mode} onClick={() => {
+              setActiveTab('games');
+              update({ filterMode: mode });
+            }}>
               {t(FILTER_SHORT[mode])}
             </PillButton>
           ))}
