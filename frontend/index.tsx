@@ -1,7 +1,6 @@
 import { definePlugin, sleep, toaster } from 'millennium';
 import type { BrowserView, BrowserViewPopup } from 'millennium';
 import React, { useEffect } from 'react';
-import { MdSettings } from './icons';
 import { runScan } from './scanner';
 import { scanFreeWeekend, WeekendGame } from './scanner/freeweekend';
 import { registerScanTrigger, setIndicatorEnabled, setNewGamesCount, setScanBusyState, setScanProgress } from './scanControl';
@@ -836,7 +835,7 @@ export default definePlugin(() => {
   })();
   return {
     title: 'Auto Claim',
-    icon: <MdSettings />,
+    icon: <></>,
     content: <ManagerSettingsTab />,
   };
 });
