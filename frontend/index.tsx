@@ -360,6 +360,7 @@ async function startPolling(): Promise<void> {
   const failLogged = new Set<number>();
   let knownSid = '';
   let accountGeneration = 0;
+  let grabbedWriteQueue = Promise.resolve();
   let lastScanSummary = '';
   let lastWeekendSummary = '';
 
@@ -376,7 +377,13 @@ async function startPolling(): Promise<void> {
     } catch {}
   }
 
-  async function recordGrabbed(game: FreeGame, added: boolean, generation = accountGeneration): Promise<void> {
+  function recordGrabbed(game: FreeGame, added: boolean, generation = accountGeneration): Promise<void> {
+    const operation = grabbedWriteQueue.then(() => writeGrabbed(game, added, generation));
+    grabbedWriteQueue = operation.catch(() => {});
+    return operation;
+  }
+
+  async function writeGrabbed(game: FreeGame, added: boolean, generation: number): Promise<void> {
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
         if (generation !== accountGeneration) return;
@@ -456,7 +463,7 @@ async function startPolling(): Promise<void> {
           dlog(`${game.name} — already in library, skipping (${confirmed ? 'confirmed' : 'unconfirmed'})`);
         }
         grabbedSet.add(game.appid);
-        void recordGrabbed(game, confirmed, generation);
+        await recordGrabbed(game, confirmed, generation);
         return;
       }
 
