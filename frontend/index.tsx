@@ -752,7 +752,11 @@ async function startPolling(): Promise<void> {
     return result;
   };
 
-  registerScanTrigger(() => triggerScan('manual button'));
+  registerScanTrigger(async () => {
+    const scanned = await triggerScan('manual button');
+    await runWeekendScan();
+    return scanned;
+  });
 
   const STEAM_ID_BASE = '76561197960265728';
   try {
