@@ -73,9 +73,6 @@ local function _migrate_data_file(name)
 end
 
 local function _migrate_all_data()
-    local marker = io.open(fs.join(DATA_DIR, "settings.json"), "r")
-    if marker then marker:close() return end
-
     local created, create_err = fs.create_directories(DATA_DIR)
     if not created then
         logger:warn("[AutoClaim] could not create data directory: " .. tostring(create_err))
