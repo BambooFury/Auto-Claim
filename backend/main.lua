@@ -39,23 +39,28 @@ local function write_file(path, content)
     local tmp = fs.join(fs.parent_path(path), fs.filename(path) .. ".tmp")
     local f = io.open(tmp, "w")
     if not f then return false end
-    f:write(content)
-    f:flush()
-    f:close()
-
-    if os.rename(tmp, path) then return true end
-
-    os.remove(path)
-    if os.rename(tmp, path) then return true end
-
-    local f2 = io.open(path, "w")
-    if not f2 then
+    local written = f:write(content)
+    local flushed = written and f:flush()
+    local closed = f:close()
+    if not written or not flushed or not closed then
+        os.remove(tmp)
         return false
     end
-    f2:write(content)
-    f2:close()
+
+    if os.rename(tmp, path) then return true end
+
+    local backup = tmp .. ".bak"
+    if not os.rename(path, backup) then
+        os.remove(tmp)
+        return false
+    end
+    if os.rename(tmp, path) then
+        os.remove(backup)
+        return true
+    end
+    os.rename(backup, path)
     os.remove(tmp)
-    return true
+    return false
 end
 
 local function _migrate_data_file(name)
