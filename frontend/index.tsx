@@ -248,28 +248,30 @@ async function addViaHiddenPopup(appid: number): Promise<boolean> {
   }, 500);
 
   const TIMEOUT_MS = 10_000;
-  const POLL_MS = 500;
-  const polls = Math.floor(TIMEOUT_MS / POLL_MS);
-  for (let i = 0; i < polls; i++) {
-    await sleep(POLL_MS);
-    if (await ownershipConfirmed(appid)) {
-      succeeded = true;
-      break;
+  const CONFIRMATION_GRACE_MS = 10_000;
+  const waitForOwnership = async (deadline: number): Promise<boolean> => {
+    while (Date.now() < deadline) {
+      if (isAlreadyInLibrary(appid)) return true;
+      const remaining = deadline - Date.now();
+      const owned = await Promise.race([
+        ownershipConfirmed(appid),
+        sleep(remaining).then(() => false),
+      ]);
+      if (owned) return true;
+      if (Date.now() >= deadline) return false;
+      await sleep(Math.min(2000, deadline - Date.now()));
     }
-  }
+    return false;
+  };
 
-  if (!succeeded) {
-    if (claimTriggered) {
-      for (let i = 0; i < 10; i++) {
-        await sleep(1000);
-        if (await ownershipConfirmed(appid)) { succeeded = true; break; }
-      }
-      if (!succeeded) {
-        dlog(`[${appid}] hidden-popup: claim triggered but ownership not confirmed — will retry next scan`);
-      }
-    } else {
-      dlog(`[${appid}] hidden-popup: timed out after ${TIMEOUT_MS / 1000}s`);
+  succeeded = await waitForOwnership(Date.now() + TIMEOUT_MS);
+  if (!succeeded && claimTriggered) {
+    succeeded = await waitForOwnership(Date.now() + CONFIRMATION_GRACE_MS);
+    if (!succeeded) {
+      dlog(`[${appid}] hidden-popup: claim triggered but ownership not confirmed — will retry next scan`);
     }
+  } else if (!succeeded) {
+    dlog(`[${appid}] hidden-popup: timed out after ${TIMEOUT_MS / 1000}s`);
   }
 
   popup.off('finished-request', onFinishedRequest);
