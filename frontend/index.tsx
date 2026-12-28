@@ -358,6 +358,7 @@ async function startPolling(): Promise<void> {
   const skipLogged = new Set<number>();
   const failLogged = new Set<number>();
   let knownSid = '';
+  let accountGeneration = 0;
   let lastScanSummary = '';
   let lastWeekendSummary = '';
 
@@ -374,14 +375,16 @@ async function startPolling(): Promise<void> {
     } catch {}
   }
 
-  async function recordGrabbed(game: FreeGame, added: boolean): Promise<void> {
+  async function recordGrabbed(game: FreeGame, added: boolean, generation = accountGeneration): Promise<void> {
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
+        if (generation !== accountGeneration) return;
         const sidAtStart = knownSid;
         const raw = await withTimeout(loadGrabbed(), 3000, '');
         if (!raw) throw new Error('load_grabbed_ipc timed out or returned no data');
         const arr: GrabbedEntry[] = JSON.parse(raw);
         if (!Array.isArray(arr)) throw new Error('load_grabbed_ipc returned invalid data');
+        if (generation !== accountGeneration) return;
         const idx = arr.findIndex((e) => e.appid === game.appid);
         const entry: GrabbedEntry = {
           appid: game.appid,
@@ -392,7 +395,7 @@ async function startPolling(): Promise<void> {
         if (idx >= 0) arr[idx] = entry;
         else arr.unshift(entry);
 
-        if (knownSid !== sidAtStart) throw new Error('account changed during grabbed.json update');
+        if (generation !== accountGeneration || knownSid !== sidAtStart) return;
         const saved = await withTimeout(saveGrabbed({ payload: JSON.stringify(arr) }), 3000, 0);
         if (!saved) throw new Error('save_grabbed_ipc returned 0');
         if (added) grabbedSet.add(game.appid);
@@ -411,7 +414,7 @@ async function startPolling(): Promise<void> {
     return SCAN_NAME_BLOCKLIST.some((re) => re.test(name.toLowerCase()));
   }
 
-  async function processGame(game: FreeGame, apiOwned: Set<number> | null): Promise<void> {
+  async function processGame(game: FreeGame, apiOwned: Set<number> | null, generation: number): Promise<void> {
     const ownedNow = (): boolean =>
       (apiOwned !== null ? apiOwned.has(game.appid) : false) || isAlreadyInLibrary(game.appid);
 
@@ -424,6 +427,7 @@ async function startPolling(): Promise<void> {
     };
 
     try {
+      if (generation !== accountGeneration) return;
       if (grabbedSet.has(game.appid)) {
         if (!skipLogged.has(game.appid)) {
           skipLogged.add(game.appid);
@@ -433,23 +437,25 @@ async function startPolling(): Promise<void> {
       }
 
       if (notifiedSet.has(game.appid) && (await confirmOwned())) {
+        if (generation !== accountGeneration) return;
         if (!skipLogged.has(game.appid)) {
           skipLogged.add(game.appid);
           dlog(`${game.name} — already notified & in library, upgrading to grabbed`);
         }
         grabbedSet.add(game.appid);
-        await recordGrabbed(game, true);
+        await recordGrabbed(game, true, generation);
         return;
       }
 
       if (ownedNow()) {
         const confirmed = await confirmOwned();
+        if (generation !== accountGeneration) return;
         if (!skipLogged.has(game.appid)) {
           skipLogged.add(game.appid);
           dlog(`${game.name} — already in library, skipping (${confirmed ? 'confirmed' : 'unconfirmed'})`);
         }
         grabbedSet.add(game.appid);
-        void recordGrabbed(game, confirmed);
+        void recordGrabbed(game, confirmed, generation);
         return;
       }
 
@@ -477,6 +483,7 @@ async function startPolling(): Promise<void> {
         const raw = await withTimeout(loadSettings(), 1000, '');
         if (raw) liveSettings = normalizeSettings(JSON.parse(raw));
       } catch {}
+      if (generation !== accountGeneration) return;
 
       const notifyOnly = liveSettings.filterMode === 'all' || !liveSettings.autoAdd;
 
@@ -493,19 +500,21 @@ async function startPolling(): Promise<void> {
         showFreeGameNotification(game, async () => {
           setClaiming(game.appid);
           const added = await addGameToLibrary(game.appid);
+          if (generation !== accountGeneration) return;
           if (added) setClaimed(game.appid); else setClaimFailed(game.appid);
-          await recordGrabbed(game, added && isAlreadyInLibrary(game.appid));
+          await recordGrabbed(game, added && isAlreadyInLibrary(game.appid), generation);
           dlog(`${game.name} — grabbed via click (${added ? 'added' : 'failed'})`);
         });
-        await recordGrabbed(game, false);
+        await recordGrabbed(game, false, generation);
         return;
       }
 
       setClaiming(game.appid);
       const added = await addGameToLibrary(game.appid);
+      if (generation !== accountGeneration) return;
       if (added) {
         setClaimed(game.appid);
-        await recordGrabbed(game, true);
+        await recordGrabbed(game, true, generation);
         if (liveSettings.notifyOnGrab) {
           showFreeGameNotification(game, () => {
             (window as any).SteamClient?.Apps?.ShowStore?.(game.appid, 0);
@@ -515,7 +524,7 @@ async function startPolling(): Promise<void> {
         log(`${game.name} — successfully added to library`);
       } else {
         setClaimFailed(game.appid);
-        await recordGrabbed(game, false);
+        await recordGrabbed(game, false, generation);
         if (!failLogged.has(game.appid)) {
           failLogged.add(game.appid);
           dlog(`${game.name} — claim not confirmed yet, will keep retrying in background`);
@@ -594,8 +603,9 @@ async function startPolling(): Promise<void> {
     }
   }
 
-  async function runOneScan(): Promise<boolean> {
+  async function runOneScan(generation: number): Promise<boolean> {
     await reloadState();
+    if (generation !== accountGeneration) return false;
     dlog('Scanning Steam Store for 100% discounts...');
 
     try {
@@ -621,8 +631,10 @@ async function startPolling(): Promise<void> {
             15000,
             null,
           );
+          if (generation !== accountGeneration) return false;
           for (const game of games) {
-            await processGame(game, apiOwned);
+            if (generation !== accountGeneration) return false;
+            await processGame(game, apiOwned, generation);
             await sleep(1500);
           }
           cachedOk = games.length > 0;
@@ -656,8 +668,10 @@ async function startPolling(): Promise<void> {
         15000,
         null,
       );
+      if (generation !== accountGeneration) return false;
       for (const game of games) {
-        await processGame(game, apiOwned);
+        if (generation !== accountGeneration) return false;
+        await processGame(game, apiOwned, generation);
         await sleep(1500);
       }
       void _updateNewGamesIndicator();
@@ -703,7 +717,7 @@ async function startPolling(): Promise<void> {
     let result = false;
     try {
       dlog(`Scan triggered: ${reason}`);
-      result = await runOneScan();
+      result = await runOneScan(accountGeneration);
       recordDailyScanIfActive(result);
     } finally {
       scanInProgress = false;
@@ -730,6 +744,7 @@ async function startPolling(): Promise<void> {
       }
       const isFirstRealLogin = knownSid === '';
       knownSid = sid;
+      accountGeneration++;
       log(`Steam account: ${sid}`);
       setSeenOwner(sid);
       setOwnershipOwner(sid);
