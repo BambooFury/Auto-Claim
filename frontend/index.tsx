@@ -290,6 +290,7 @@ async function ownershipConfirmed(appid: number): Promise<boolean> {
 
 async function addGameToLibrary(appid: number): Promise<boolean> {
   const alreadyOwned = await isAppOwned(appid);
+  if (alreadyOwned === null) return false;
   if (alreadyOwned === true || isAlreadyInLibrary(appid)) return true;
 
   const acquired = await tryAcquireClaimLockIPC({ payload: String(appid) }).catch(() => 0);

@@ -42,6 +42,7 @@ export function isAlreadyInLibrary(appid: number): boolean {
 export async function checkLibraryOwnership(appids: number[]): Promise<Set<number> | null> {
   const map = await getOwnership(appids);
   if (map === null) return null;
+  if (Array.from(map.values()).some((owned) => owned === null)) return null;
 
   const owned = new Set<number>();
   for (const [id, isOwned] of map) {
