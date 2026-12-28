@@ -14,7 +14,7 @@ function bounded<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
 }
 
 const cached = new Map<number, { owned: boolean; ts: number }>();
-let inflight: Promise<Map<number, boolean> | null> | null = null;
+const inflight = new Map<string, Promise<Map<number, boolean> | null>>();
 let cacheSteamId = '';
 
 export function setOwnershipOwner(sid: string): void {
@@ -90,10 +90,16 @@ export async function getOwnership(appids: number[]): Promise<Map<number, boolea
   }
 
   if (missing.length > 0) {
-    if (!inflight) {
-      inflight = fetchOwnershipViaStore(missing).finally(() => { inflight = null; });
+    const requestIds = [...new Set(missing)].sort((a, b) => a - b);
+    const requestKey = requestIds.join(',');
+    let request = inflight.get(requestKey);
+    if (!request) {
+      request = fetchOwnershipViaStore(requestIds).finally(() => {
+        if (inflight.get(requestKey) === request) inflight.delete(requestKey);
+      });
+      inflight.set(requestKey, request);
     }
-    const fresh = await inflight;
+    const fresh = await request;
     if (fresh === null) return null;
     for (const id of missing) {
       const owned = fresh.get(id) ?? false;
@@ -115,5 +121,5 @@ export async function isAppOwned(appid: number, fresh = false): Promise<boolean 
 export function clearOwnershipCache(): void {
   cached.clear();
   cacheSteamId = '';
-  inflight = null;
+  inflight.clear();
 }
