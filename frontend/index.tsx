@@ -506,7 +506,7 @@ async function startPolling(): Promise<void> {
       } catch {}
       if (generation !== accountGeneration) return;
 
-      const notifyOnly = liveSettings.filterMode === 'all' || !liveSettings.autoAdd;
+      const notifyOnly = !liveSettings.autoAdd;
 
       if (notifyOnly) {
         if (notifiedSet.has(game.appid)) {
