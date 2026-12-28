@@ -50,6 +50,7 @@ const dlog = (msg: string) => { if (DEBUG_LOG) log(msg); };
 
 const _globalGrabbedAppids = new Set<number>();
 const _notifiedAvailableAppids = new Set<number>();
+const _notifiedClaimedAppids = new Set<number>();
 
 async function _reloadGlobalGrabbed(): Promise<void> {
   try {
@@ -132,8 +133,8 @@ function loadLastScanTs(data: any): number {
 
 function showFreeGameNotification(game: FreeGame, onClick: () => void, claimed = false): void {
   if (claimed) {
-    if (_globalGrabbedAppids.has(game.appid)) return;
-    _globalGrabbedAppids.add(game.appid);
+    if (_notifiedClaimedAppids.has(game.appid)) return;
+    _notifiedClaimedAppids.add(game.appid);
   } else {
     if (_globalGrabbedAppids.has(game.appid)) return;
     if (isSeen(game.appid)) return;
@@ -506,7 +507,7 @@ async function startPolling(): Promise<void> {
         if (liveSettings.notifyOnGrab) {
           showFreeGameNotification(game, () => {
             (window as any).SteamClient?.Apps?.ShowStore?.(game.appid, 0);
-          });
+          }, true);
         }
         failLogged.delete(game.appid);
         log(`${game.name} — successfully added to library`);
@@ -738,6 +739,7 @@ async function startPolling(): Promise<void> {
           grabbedSet = new Set<number>();
           notifiedSet = new Set<number>();
           _notifiedAvailableAppids.clear();
+          _notifiedClaimedAppids.clear();
           _globalGrabbedAppids.clear();
           resetSeenSet();
           clearOwnershipCache();
