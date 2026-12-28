@@ -621,11 +621,26 @@ async function startPolling(): Promise<void> {
         info: (m: string) => dlog(m),
         warn: (m: string) => dlog(m),
       };
-      const result = await withTimeout(
-        runScan(scannerLog, (progress) => setScanProgress(progress)),
-        120000,
-        { games: [] as FreeGame[], anyOk: false } as { games: FreeGame[]; anyOk: boolean },
-      );
+      const scanController = new AbortController();
+      let scanTimedOut = false;
+      const scanTimer = setTimeout(() => {
+        scanTimedOut = true;
+        scanController.abort();
+      }, 120000);
+      let result: { games: FreeGame[]; anyOk: boolean };
+      try {
+        result = await runScan(
+          scannerLog,
+          (progress) => {
+            if (generation === accountGeneration && !scanController.signal.aborted) setScanProgress(progress);
+          },
+          scanController.signal,
+        );
+      } finally {
+        clearTimeout(scanTimer);
+      }
+      if (scanTimedOut) result = { games: [], anyOk: false };
+      if (generation !== accountGeneration) return false;
 
       if (!result.anyOk) {
         dlog('Scan: Steam search unreachable, keeping cached results');

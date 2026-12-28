@@ -23,11 +23,16 @@ export async function safeFetch(
   url: string,
   timeoutMs: number,
   log?: ScannerLogger,
+  signal?: AbortSignal,
 ): Promise<HttpResponse | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
+    if (signal?.aborted) return null;
     const raw = await Promise.race([
       fetchUrlViaCurl({ payload: url }),
+      ...(signal ? [new Promise<never>((_, reject) => {
+        signal.addEventListener('abort', () => reject(new Error('request aborted')), { once: true });
+      })] : []),
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new Error('request timed out')), timeoutMs);
       }),

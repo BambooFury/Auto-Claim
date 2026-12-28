@@ -18,14 +18,16 @@ export interface SearchResult {
 
 export async function searchSteamSpecials(
   log?: ScannerLogger,
+  signal?: AbortSignal,
 ): Promise<SearchResult> {
   const seen = new Set<number>();
   const hits: ScanHit[] = [];
   let anyOk = false;
 
   for (const cc of SEARCH_REGIONS) {
+    if (signal?.aborted) break;
     const url = SEARCH_BASE + '&cc=' + cc;
-    const res = await safeFetch(url, 25000, log);
+    const res = await safeFetch(url, 25000, log, signal);
     if (!res || res.status !== 200) continue;
 
     const data = safeParse<SteamSearchResponse>(res.body, log, `(search ${cc})`);

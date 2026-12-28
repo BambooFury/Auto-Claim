@@ -20,10 +20,12 @@ type AppDetailsResponse = Record<string, AppDetailsEntry>;
 export async function verifyAndDecorate(
   hit: ScanHit,
   log?: ScannerLogger,
+  signal?: AbortSignal,
 ): Promise<FreeGame | null> {
+  if (signal?.aborted) return null;
   const cc  = hit.cc || 'us';
   const url = APPDETAILS_URL + '?appids=' + hit.appid + '&cc=' + cc;
-  const res = await safeFetch(url, 10000, log);
+  const res = await safeFetch(url, 10000, log, signal);
 
   if (!res || res.status !== 200) {
     log?.info(`[scanner] appdetails ${hit.appid}: no response (status=${res?.status ?? 'null'})`);

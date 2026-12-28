@@ -16,17 +16,20 @@ export interface ScanResult {
   anyOk:  boolean;
 }
 
-export async function runScan(log?: ScannerLogger, onProgress?: (progress: ScanProgress) => void): Promise<ScanResult> {
+export async function runScan(log?: ScannerLogger, onProgress?: (progress: ScanProgress) => void, signal?: AbortSignal): Promise<ScanResult> {
   const seen = new Set<number>();
 
+  if (signal?.aborted) return { games: [], anyOk: false };
   onProgress?.({ stage: 'search', current: 0, total: 0 });
 
-  const steamResult = await searchSteamSpecials(log);
+  const steamResult = await searchSteamSpecials(log, signal);
+  if (signal?.aborted) return { games: [], anyOk: false };
   for (const h of steamResult.hits) seen.add(h.appid);
 
   onProgress?.({ stage: 'giveaways', current: 0, total: 0 });
 
-  const gpHits = await fetchGamerPowerHits(seen, log);
+  const gpHits = await fetchGamerPowerHits(seen, log, signal);
+  if (signal?.aborted) return { games: [], anyOk: false };
 
   const allHits = steamResult.hits.concat(gpHits);
   const accepted: FreeGame[] = [];
@@ -35,7 +38,9 @@ export async function runScan(log?: ScannerLogger, onProgress?: (progress: ScanP
 
   let verified = 0;
   for (const hit of allHits) {
-    const game = await verifyAndDecorate(hit, log);
+    if (signal?.aborted) break;
+    const game = await verifyAndDecorate(hit, log, signal);
+    if (signal?.aborted) break;
     verified += 1;
     onProgress?.({ stage: 'verify', current: verified, total: allHits.length });
     if (game) accepted.push(game);
