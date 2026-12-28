@@ -17,7 +17,6 @@ import {
   type FilterMode,
   FreeGame,
   formatRemaining,
-  formatUntil,
   isClaimableGame,
   normalizeSettings,
 } from './config';

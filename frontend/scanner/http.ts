@@ -1,7 +1,5 @@
-import { callable } from 'millennium';
+import { fetchUrlViaCurlIPC as fetchUrlViaCurl } from '../ipc';
 import type { ScannerLogger } from './types';
-
-const fetchUrlViaCurl = callable<[{ payload: string }], string>('fetch_url_via_curl_ipc');
 
 export interface HttpResponse {
   ok:     boolean;

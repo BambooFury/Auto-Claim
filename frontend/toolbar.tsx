@@ -2,10 +2,7 @@ import { findModule, findModuleDetailsByExport, sleep } from 'millennium';
 import React, { useSyncExternalStore } from 'react';
 import { TbGift } from './icons';
 import { openManager } from './manager';
-import { logIPC } from './ipc';
 import { getNewGamesCount, subscribeScanState } from './scanControl';
-
-const log = (msg: string) => { logIPC({ payload: msg }).catch(() => {}); };
 
 const MAIN_WINDOW_NAME = 'SP Desktop_uid0';
 const CONTAINER_CLASS = 'autoclaim-toolbar-container';

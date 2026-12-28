@@ -85,7 +85,6 @@ local function _migrate_all_data()
     _migrate_data_file("free_weekend_cache.json")
     _migrate_data_file("last_daily_scan.json")
     _migrate_data_file("claim_inflight.json")
-    _migrate_data_file("steam_cookies.json")
 
     local entries = fs.list(PLUGIN_DIR)
     if entries then

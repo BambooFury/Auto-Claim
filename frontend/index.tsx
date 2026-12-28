@@ -1,6 +1,6 @@
 import { definePlugin, sleep, toaster } from 'millennium';
 import type { BrowserView, BrowserViewPopup } from 'millennium';
-import React, { useEffect } from 'react';
+import React from 'react';
 import { mergeGameLists } from './gameLists';
 import { withTimeout } from './timeout';
 import { runScan } from './scanner';
@@ -50,7 +50,6 @@ const DEBUG_LOG = false;
 const dlog = (msg: string) => { if (DEBUG_LOG) log(msg); };
 
 const _globalGrabbedAppids = new Set<number>();
-const _notifiedAvailableAppids = new Set<number>();
 const _notifiedClaimedAppids = new Set<number>();
 
 async function _reloadGlobalGrabbed(): Promise<void> {
@@ -774,7 +773,6 @@ async function startPolling(): Promise<void> {
           failLogged.clear();
           grabbedSet = new Set<number>();
           notifiedSet = new Set<number>();
-          _notifiedAvailableAppids.clear();
           _notifiedClaimedAppids.clear();
           _globalGrabbedAppids.clear();
           resetSeenSet();

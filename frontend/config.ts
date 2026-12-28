@@ -52,15 +52,6 @@ export function normalizeSettings(raw: unknown): PluginSettings {
   return { ...s, pollIntervalMin: poll };
 }
 
-export function filterLabel(mode: FilterMode): string {
-  const labels: Record<FilterMode, string> = {
-    games: 'Games only',
-    all: 'All free items',
-    weekend: 'Free weekend',
-  };
-  return t(labels[mode]);
-}
-
 export function intervalLabel(min: number): string {
   return min >= 1440 ? t('Once a day') : t('Every {min} min', { min });
 }

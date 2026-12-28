@@ -37,13 +37,6 @@ export function setClaimFailed(appid: number): void {
   notify();
 }
 
-export function clearClaimStatus(appid: number): void {
-  claiming.delete(appid);
-  claimed.delete(appid);
-  failed.delete(appid);
-  notify();
-}
-
 export function resetClaimState(): void {
   claiming.clear();
   claimed.clear();
