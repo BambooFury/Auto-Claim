@@ -255,17 +255,21 @@ async function addViaHiddenPopup(appid: number): Promise<boolean> {
 
   const TIMEOUT_MS = 10_000;
   const CONFIRMATION_GRACE_MS = 10_000;
+  let nextOwnershipCheckAt = 0;
   const waitForOwnership = async (deadline: number): Promise<boolean> => {
     while (Date.now() < deadline) {
       if (isAlreadyInLibrary(appid)) return true;
       const remaining = deadline - Date.now();
-      const owned = await Promise.race([
-        ownershipConfirmed(appid),
-        sleep(remaining).then(() => false),
-      ]);
-      if (owned) return true;
-      if (Date.now() >= deadline) return false;
-      await sleep(Math.min(2000, deadline - Date.now()));
+      if (Date.now() >= nextOwnershipCheckAt) {
+        nextOwnershipCheckAt = Date.now() + 5000;
+        const owned = await Promise.race([
+          ownershipConfirmed(appid),
+          sleep(remaining).then(() => false),
+        ]);
+        if (owned) return true;
+      } else {
+        await sleep(Math.min(500, remaining, nextOwnershipCheckAt - Date.now()));
+      }
     }
     return false;
   };
