@@ -4,7 +4,7 @@ import React, { useEffect } from 'react';
 import { runScan } from './scanner';
 import { scanFreeWeekend, WeekendGame } from './scanner/freeweekend';
 import { registerScanTrigger, setIndicatorEnabled, setNewGamesCount, setScanBusyState, setScanProgress, setNextScanTime, subscribeScanIntervalChanges } from './scanControl';
-import { setClaiming, setClaimed, setClaimFailed } from './claimState';
+import { resetClaimState, setClaiming, setClaimed, setClaimFailed } from './claimState';
 import { ManagerSettingsTab, registerManager } from './manager';
 import { setupToolbar } from './toolbar';
 import { clearOwnershipCache, setOwnershipOwner } from './ownership';
@@ -751,6 +751,7 @@ async function startPolling(): Promise<void> {
       void setCurrentSteamIdIPC({ payload: sid })
         .catch((e) => log(`set_current_steamid_ipc failed: ${String(e)}`))
         .then(() => {
+          resetClaimState();
           skipLogged.clear();
           failLogged.clear();
           grabbedSet = new Set<number>();

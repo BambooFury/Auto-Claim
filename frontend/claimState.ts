@@ -43,3 +43,10 @@ export function clearClaimStatus(appid: number): void {
   failed.delete(appid);
   notify();
 }
+
+export function resetClaimState(): void {
+  claiming.clear();
+  claimed.clear();
+  failed.clear();
+  notify();
+}

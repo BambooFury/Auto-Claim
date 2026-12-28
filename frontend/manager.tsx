@@ -417,6 +417,9 @@ function GamesTab({ filterMode }: { filterMode: FilterMode }): React.JSX.Element
 
   useEffect(() => subscribeClaimState(() => {
     const snap = getClaimSnapshot();
+    if (snap.claiming.size === 0 && snap.claimed.size === 0 && snap.failed.size === 0) {
+      void refresh();
+    }
     if (snap.claimed.size > 0) {
       setOwnedSet((prev) => {
         const next = new Set(prev);
