@@ -374,9 +374,12 @@ function GamesTab({ filterMode }: { filterMode: FilterMode }): React.JSX.Element
       setHideOwned(normalizeSettings(JSON.parse(settingsRaw || '{}')).hideOwned);
       const parsed: FreeGame[] = JSON.parse(gamesRaw || '[]');
       const weekend: FreeGame[] = JSON.parse(weekendRaw || '[]');
-      const weekendIds = new Set(weekend.map((g) => g.appid));
+      const weekendById = new Map(weekend.map((g) => [g.appid, g]));
       const merged = parsed
-        .map((g) => (weekendIds.has(g.appid) ? { ...g, type: 'weekend' } : g))
+        .map((g) => {
+          const weekendGame = weekendById.get(g.appid);
+          return weekendGame ? { ...g, type: 'weekend', until: weekendGame.until } : g;
+        })
         .concat(weekend.filter((g) => !parsed.some((p) => p.appid === g.appid)));
 
       setGames(merged);
