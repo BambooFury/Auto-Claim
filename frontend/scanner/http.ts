@@ -9,6 +9,16 @@ export interface HttpResponse {
   body:   string;
 }
 
+export function decodeHttpResponse(raw: string): HttpResponse | null {
+  try {
+    const response = JSON.parse(raw) as HttpResponse;
+    if (typeof response.status !== 'number' || typeof response.body !== 'string') return null;
+    return { ok: response.ok === true, status: response.status, body: response.body };
+  } catch {
+    return null;
+  }
+}
+
 export async function safeFetch(
   url: string,
   timeoutMs: number,
@@ -16,14 +26,13 @@ export async function safeFetch(
 ): Promise<HttpResponse | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const body = await Promise.race([
+    const raw = await Promise.race([
       fetchUrlViaCurl({ payload: url }),
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new Error('request timed out')), timeoutMs);
       }),
     ]);
-    if (!body || body.length === 0) return null;
-    return { ok: true, status: 200, body };
+    return decodeHttpResponse(raw);
   } catch (error) {
     log?.warn(`[scanner] request failed or timed out after ${timeoutMs}ms: ${String(error)}`);
     return null;

@@ -1,6 +1,6 @@
 import { callable } from 'millennium';
 import type { ScannerLogger } from './types';
-import { safeFetch, safeParse } from './http';
+import { decodeHttpResponse, safeFetch, safeParse } from './http';
 
 const fetchUrlViaCurl = callable<[{ payload: string }], string>('fetch_url_via_curl_ipc');
 
@@ -49,8 +49,8 @@ async function fetchPage(url: string, log?: ScannerLogger): Promise<string | nul
   if (res && res.status === 200 && res.body) return res.body;
 
   try {
-    const body = await fetchUrlViaCurl({ payload: url });
-    return body || null;
+    const response = decodeHttpResponse(await fetchUrlViaCurl({ payload: url }));
+    return response?.ok ? response.body : null;
   } catch (e: any) {
     log?.warn(`[weekend] curl IPC threw: ${e?.message || e}`);
     return null;

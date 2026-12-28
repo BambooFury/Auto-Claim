@@ -1,6 +1,6 @@
 import { callable } from 'millennium';
 import type { ScanHit, ScannerLogger } from './types';
-import { safeParse } from './http';
+import { decodeHttpResponse, safeParse } from './http';
 
 const GAMERPOWER_API_URL = 'https://www.gamerpower.com/api/giveaways?platform=steam&type=game';
 
@@ -40,7 +40,9 @@ async function resolveTitle(
 
   let body = '';
   try {
-    body = await fetchUrlViaCurl({ payload: fullUrl });
+    const response = decodeHttpResponse(await fetchUrlViaCurl({ payload: fullUrl }));
+    if (!response?.ok) return null;
+    body = response.body;
   } catch (e: any) {
     log?.warn(`[scanner] storesearch curl IPC threw: ${e?.message || e}`);
     return null;
@@ -67,7 +69,9 @@ export async function fetchGamerPowerHits(
 ): Promise<ScanHit[]> {
   let body = '';
   try {
-    body = await fetchUrlViaCurl({ payload: GAMERPOWER_API_URL });
+    const response = decodeHttpResponse(await fetchUrlViaCurl({ payload: GAMERPOWER_API_URL }));
+    if (!response?.ok) return [];
+    body = response.body;
   } catch (e: any) {
     log?.warn(`[scanner] gamerpower curl IPC threw: ${e?.message || e}`);
     return [];

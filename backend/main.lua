@@ -442,7 +442,7 @@ local function _curl_popen(url)
               ' -A ' .. UA_WIN ..
               ' -H "Accept: application/json, text/plain, */*"' ..
               ' -H "Accept-Language: en-US,en;q=0.9"' ..
-              ' "' .. url .. '" 2> "' .. err_path .. '"'
+        ' -w "\\n%{http_code}" "' .. url .. '" 2> "' .. err_path .. '"'
     else
         err_path = fs.join("/tmp", "autoclaim_curl_popen_" .. os.time() .. "_" ..
                    math.random(1, 1000000) .. ".err")
@@ -451,7 +451,7 @@ local function _curl_popen(url)
               " -A " .. UA_NIX ..
               " -H 'Accept: application/json, text/plain, */*'" ..
               " -H 'Accept-Language: en-US,en;q=0.9'" ..
-              " '" .. url .. "' 2> '" .. err_path .. "'"
+              " -w '\\n%{http_code}' '" .. url .. "' 2> '" .. err_path .. "'"
     end
 
     local f, popen_err = io.popen(cmd, "r")
@@ -459,11 +459,14 @@ local function _curl_popen(url)
         os.remove(err_path)
         return "", "io.popen failed: " .. tostring(popen_err)
     end
-    local body = f:read("*a") or ""
+    local output = f:read("*a") or ""
     f:close()
 
+    local body, status_text = output:match("^(.*)\n(%d%d%d)$")
+    local status = tonumber(status_text) or 0
+
     local err_msg = nil
-    if #body == 0 then
+    if #body == 0 or status == 0 then
         local ef = io.open(err_path, "rb")
         if ef then
             err_msg = (ef:read("*a") or ""):gsub("%s+$", "")
@@ -474,7 +477,7 @@ local function _curl_popen(url)
         end
     end
     os.remove(err_path)
-    return body, err_msg
+    return body, err_msg, status
 end
 
 ---@ffi
@@ -484,18 +487,9 @@ function fetch_url_via_curl_ipc(data)
     local url = extract_payload(data)
     if not _is_safe_http_url(url) then return "" end
 
-    local body, err_msg
-    local ffi_fn = _curl_ffi_get()
-    if ffi_fn then
-        body, err_msg = ffi_fn(url)
-        if body == nil then
-            body, err_msg = _curl_popen(url)
-        end
-    else
-        body, err_msg = _curl_popen(url)
-    end
+    local body, err_msg, status = _curl_popen(url)
 
-    if not body or #body == 0 then
+    if not body or #body == 0 or not status then
         local reason = err_msg or "unknown"
         if #reason > 300 then reason = reason:sub(1, 300) .. "..." end
         local msg = "[AutoClaim] curl returned empty body for " ..
@@ -503,13 +497,13 @@ function fetch_url_via_curl_ipc(data)
         if not url:find("gamerpower%.com", 1, false) then
             logger:warn(msg)
         end
-        return ""
+        return cjson.encode({ ok = false, status = status or 0, body = "" })
     end
     if #body > _CURL_MAX_BYTES then
         logger:warn("[AutoClaim] curl body too large (" .. #body .. " bytes); dropping")
-        return ""
+        return cjson.encode({ ok = false, status = status, body = "" })
     end
-    return body
+    return cjson.encode({ ok = status >= 200 and status < 300, status = status, body = body })
 end
 
 ---@ffi
