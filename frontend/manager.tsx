@@ -357,11 +357,13 @@ function GamesTab({ filterMode }: { filterMode: FilterMode }): React.JSX.Element
   const [ownedSet, setOwnedSet] = useState<Set<number>>(new Set());
   const [hideOwned, setHideOwned] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState(false);
   const [scanBusy, setScanBusy] = useState(isScanBusy());
   const [scanState, setScanState] = useState<'' | 'ok' | 'fail'>('');
   const [progress, setProgress] = useState<ScanProgressState | null>(getScanProgress());
 
   const refresh = useCallback(async () => {
+    setLoadError(false);
     try {
       const [gamesRaw, weekendRaw, grabbedOwned, settingsRaw] = await Promise.all([
         loadFreeGamesCacheIPC(),
@@ -387,7 +389,11 @@ function GamesTab({ filterMode }: { filterMode: FilterMode }): React.JSX.Element
         if (apiSays || isAlreadyInLibrary(g.appid)) owned.add(g.appid);
       }
       setOwnedSet(owned);
-    } catch {}
+    } catch {
+      setLoadError(true);
+    } finally {
+      setLoaded(true);
+    }
   }, []);
 
   useEffect(() => { void refresh(); }, [refresh]);
@@ -443,6 +449,11 @@ function GamesTab({ filterMode }: { filterMode: FilterMode }): React.JSX.Element
     <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, padding: '10px 24px 14px' }}>
       {!loaded ? (
         <LoadingIndicator />
+      ) : loadError ? (
+        <div style={{ display: 'flex', flex: 1, flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '12px', color: 'var(--secondary-text-color, rgba(255,255,255,0.5))' }}>
+          <span>{t('Could not load games.')}</span>
+          <DialogButton onClick={() => { void refresh(); }}>{t('Retry')}</DialogButton>
+        </div>
       ) : visible.length === 0 ? (
         <EmptyState />
       ) : (
