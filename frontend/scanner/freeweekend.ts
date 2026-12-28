@@ -1,8 +1,5 @@
-import { callable } from 'millennium';
 import type { ScannerLogger } from './types';
-import { decodeHttpResponse, safeFetch, safeParse } from './http';
-
-const fetchUrlViaCurl = callable<[{ payload: string }], string>('fetch_url_via_curl_ipc');
+import { safeFetch, safeParse } from './http';
 
 const QUERY_URL = 'https://api.steampowered.com/IStoreQueryService/Query/v1/?input_json=';
 const PAGE_SIZE = 1000;
@@ -46,15 +43,7 @@ function buildPageUrl(start: number): string {
 
 async function fetchPage(url: string, log?: ScannerLogger): Promise<string | null> {
   const res = await safeFetch(url, 30000, log);
-  if (res && res.status === 200 && res.body) return res.body;
-
-  try {
-    const response = decodeHttpResponse(await fetchUrlViaCurl({ payload: url }));
-    return response?.ok ? response.body : null;
-  } catch (e: any) {
-    log?.warn(`[weekend] curl IPC threw: ${e?.message || e}`);
-    return null;
-  }
+  return res?.ok && res.body ? res.body : null;
 }
 
 export async function scanFreeWeekend(log?: ScannerLogger): Promise<WeekendGame[] | null> {
