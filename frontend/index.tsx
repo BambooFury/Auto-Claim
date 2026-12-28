@@ -643,26 +643,8 @@ async function startPolling(): Promise<void> {
       if (generation !== accountGeneration) return false;
 
       if (!result.anyOk) {
-        dlog('Scan: Steam search unreachable, keeping cached results');
-        let cachedOk = false;
-        try {
-          const cached = await withTimeout(loadFreeGamesCacheIPC(), 3000, '[]');
-          const games: FreeGame[] = JSON.parse(cached || '[]');
-          dlog(`Using cache — ${games.length} game(s)`);
-          const apiOwned = await withTimeout(
-            checkLibraryOwnership(games.map((g) => g.appid)),
-            15000,
-            null,
-          );
-          if (generation !== accountGeneration) return false;
-          for (const game of games) {
-            if (generation !== accountGeneration) return false;
-            await processGame(game, apiOwned, generation);
-            await sleep(1500);
-          }
-          cachedOk = games.length > 0;
-        } catch {}
-        return cachedOk;
+        dlog('Scan sources unavailable — retaining cache without processing cached games');
+        return false;
       }
 
       const games: FreeGame[] = result.games;
@@ -674,17 +656,13 @@ async function startPolling(): Promise<void> {
         dlog(summary);
       }
 
-      if (games.length > 0) {
-        try {
-          await withTimeout(
-            saveFreeGamesCacheIPC({ payload: JSON.stringify(games) }),
-            3000,
-            0,
-          );
-        } catch {}
-      } else {
-        dlog('Scan found no games — keeping previous cache');
-      }
+      try {
+        await withTimeout(
+          saveFreeGamesCacheIPC({ payload: JSON.stringify(games) }),
+          3000,
+          0,
+        );
+      } catch {}
 
       const apiOwned = await withTimeout(
         checkLibraryOwnership(games.map((g) => g.appid)),
