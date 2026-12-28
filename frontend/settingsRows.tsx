@@ -18,6 +18,8 @@ export function useLocalization(): number {
   return React.useSyncExternalStore(subscribeLocalization, getLocalizationVersion);
 }
 
+let settingsSaveQueue: Promise<void> = Promise.resolve();
+
 export function usePluginSettings(): [PluginSettings | null, (patch: Partial<PluginSettings>) => void] {
   const [settings, setSettings] = React.useState<PluginSettings | null>(null);
 
@@ -39,23 +41,17 @@ export function usePluginSettings(): [PluginSettings | null, (patch: Partial<Plu
   }, []);
 
   const update = React.useCallback((patch: Partial<PluginSettings>): void => {
-    setSettings((prev) => {
-      const next = { ...(prev ?? DEFAULT_SETTINGS), ...patch };
-      void loadSettingsIPC()
-        .then((raw) => {
-          let current: Record<string, unknown> = {};
-          try { current = JSON.parse(raw || '{}'); } catch {}
-          const merged = { ...current, ...patch };
-          return saveSettingsIPC({ payload: JSON.stringify(merged) })
-            .then(() => {
-              const saved = normalizeSettings(merged);
-              setSettings(saved);
-              if (patch.pollIntervalMin !== undefined) notifyScanIntervalChanged(saved.pollIntervalMin);
-            });
-        })
-        .catch(() => {});
-      return next;
-    });
+    setSettings((prev) => ({ ...(prev ?? DEFAULT_SETTINGS), ...patch }));
+    settingsSaveQueue = settingsSaveQueue.then(async () => {
+      const raw = await loadSettingsIPC();
+      let current: Record<string, unknown> = {};
+      try { current = JSON.parse(raw || '{}'); } catch {}
+      const saved = normalizeSettings({ ...current, ...patch });
+      const result = await saveSettingsIPC({ payload: JSON.stringify(saved) });
+      if (!result) return;
+      setSettings(saved);
+      if (patch.pollIntervalMin !== undefined) notifyScanIntervalChanged(saved.pollIntervalMin);
+    }).catch(() => {});
   }, []);
 
   return [settings, update];
