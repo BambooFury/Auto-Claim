@@ -423,7 +423,7 @@ function GamesTab({ filterMode }: { filterMode: FilterMode }): React.JSX.Element
   }, [games, filterMode, hideOwned, ownedSet]);
 
   useEffect(() => {
-    markAllSeen(visible.map((game) => game.appid));
+    markAllSeen(visible.map((game) => ({ appid: game.appid, type: game.type === 'weekend' ? 'weekend' : 'game' })));
   }, [visible]);
 
   const [, forceUpdate] = useState(0);

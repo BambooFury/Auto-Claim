@@ -80,7 +80,7 @@ async function _updateNewGamesIndicator(): Promise<void> {
       if (g.type && g.type !== 'game' && g.type !== 'weekend') continue;
       if (isAlreadyInLibrary(g.appid)) continue;
       if (_globalGrabbedAppids.has(g.appid)) continue;
-      if (isSeen(g.appid)) continue;
+      if (isSeen(g.appid, g.type === 'weekend' ? 'weekend' : 'game')) continue;
       count++;
     }
     setNewGamesCount(count);
@@ -619,9 +619,9 @@ async function startPolling(): Promise<void> {
 
       for (const g of result) {
         if (isAlreadyInLibrary(g.appid)) continue;
-        if (isSeen(g.appid)) continue;
+        if (isSeen(g.appid, 'weekend')) continue;
         if (notifiedSet.has(g.appid) || grabbedSet.has(g.appid)) continue;
-        markSeen(g.appid);
+        markSeen(g.appid, 'weekend');
         dlog(`Free weekend detected: ${g.name} (${g.appid})`);
         showWeekendNotification(g);
         await sleep(1500);
