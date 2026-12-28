@@ -87,7 +87,8 @@ export async function scanFreeWeekend(log?: ScannerLogger): Promise<WeekendGame[
       if (!appid || !fw || seen.has(appid)) continue;
 
       const until = typeof fw.end_time === 'number' ? fw.end_time : 0;
-      if (until <= now) continue;
+      const begins = typeof fw.start_time === 'number' ? fw.start_time : 0;
+      if (until <= now || begins > now) continue;
 
       seen.add(appid);
       found.push({
