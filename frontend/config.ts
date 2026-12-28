@@ -80,7 +80,7 @@ export function headerImageUrl(game: FreeGame): string {
 export function formatRemaining(unix: number): string {
   const msLeft = unix * 1000 - Date.now();
   if (msLeft <= 0) return '';
-  const totalMinutes = Math.floor(msLeft / 60000);
+  const totalMinutes = Math.ceil(msLeft / 60000);
   const days = Math.floor(totalMinutes / 1440);
   const hours = Math.floor((totalMinutes - days * 1440) / 60);
   const minutes = totalMinutes - days * 1440 - hours * 60;
