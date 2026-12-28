@@ -422,6 +422,10 @@ function GamesTab({ filterMode }: { filterMode: FilterMode }): React.JSX.Element
     return list;
   }, [games, filterMode, hideOwned, ownedSet]);
 
+  useEffect(() => {
+    markAllSeen(visible.map((game) => game.appid));
+  }, [visible]);
+
   const [, forceUpdate] = useState(0);
 
   useEffect(() => subscribeClaimState(() => {
@@ -630,22 +634,7 @@ export function registerManager(): void {
 
 export function openManager(): void {
   registerManager();
-  void (async () => {
-    try {
-      const [gamesRaw, weekendRaw] = await Promise.all([
-        loadFreeGamesCacheIPC(),
-        loadFreeWeekendCacheIPC(),
-      ]);
-      const parsed: FreeGame[] = JSON.parse(gamesRaw || '[]');
-      const weekend: FreeGame[] = JSON.parse(weekendRaw || '[]');
-      const ids = [
-        ...parsed.map((g) => g.appid),
-        ...weekend.filter((g) => !parsed.some((p) => p.appid === g.appid)).map((g) => g.appid),
-      ];
-      markAllSeen(ids);
-    } catch {}
-    resetNewGamesCount();
-  })();
+  resetNewGamesCount();
   setOpen(false);
   setTimeout(() => setOpen(true), 1);
 }
