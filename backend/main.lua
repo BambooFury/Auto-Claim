@@ -212,7 +212,7 @@ end
 function save_settings_ipc(data)
     local payload = extract_payload(data)
     if not _is_valid_json_payload(payload, "object") then return 0 end
-    write_file(SETTINGS_FILE, payload)
+    if not write_file(SETTINGS_FILE, payload) then return 0 end
     return 1
 end
 
@@ -228,7 +228,7 @@ end
 function save_free_games_cache_ipc(data)
     local payload = extract_payload(data)
     if not _is_valid_json_payload(payload, "array") then return 0 end
-    write_file(CACHE_FILE, payload)
+    if not write_file(CACHE_FILE, payload) then return 0 end
     return 1
 end
 
@@ -244,7 +244,7 @@ end
 function save_free_weekend_cache_ipc(data)
     local payload = extract_payload(data)
     if not _is_valid_json_payload(payload, "array") then return 0 end
-    write_file(WEEKEND_FILE, payload)
+    if not write_file(WEEKEND_FILE, payload) then return 0 end
     return 1
 end
 
@@ -260,7 +260,7 @@ end
 function save_last_daily_scan_ipc(data)
     local payload = extract_payload(data)
     if not _is_valid_json_payload(payload, "object") then return 0 end
-    write_file(LAST_DAILY_SCAN_FILE, payload)
+    if not write_file(LAST_DAILY_SCAN_FILE, payload) then return 0 end
     return 1
 end
 
@@ -538,7 +538,7 @@ local function _write_claim_locks(locks)
     for k, v in pairs(locks) do
         chunks[#chunks + 1] = '"' .. tostring(k) .. '":' .. tostring(v)
     end
-    write_file(CLAIM_LOCK_FILE, "{" .. table.concat(chunks, ",") .. "}")
+    return write_file(CLAIM_LOCK_FILE, "{" .. table.concat(chunks, ",") .. "}")
 end
 
 ---@ffi
@@ -553,7 +553,7 @@ function try_acquire_claim_lock_ipc(data)
     local locks = _prune_claim_locks(_read_claim_locks(), now)
     if locks[appid] then return 0 end
     locks[appid] = now
-    _write_claim_locks(locks)
+    if not _write_claim_locks(locks) then return 0 end
     return 1
 end
 
@@ -567,7 +567,7 @@ function release_claim_lock_ipc(data)
 
     local locks = _prune_claim_locks(_read_claim_locks(), os.time())
     locks[appid] = nil
-    _write_claim_locks(locks)
+    if not _write_claim_locks(locks) then return 0 end
     return 1
 end
 

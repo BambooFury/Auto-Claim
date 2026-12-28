@@ -61,10 +61,17 @@ export function usePluginSettings(): [PluginSettings | null, (patch: Partial<Plu
       try { current = JSON.parse(raw || '{}'); } catch {}
       const saved = normalizeSettings({ ...current, ...patch });
       const result = await saveSettingsIPC({ payload: JSON.stringify(saved) });
-      if (!result) return;
+      if (!result) {
+        publishSettings(normalizeSettings(JSON.parse(raw || '{}')));
+        return;
+      }
       publishSettings(saved);
       if (patch.pollIntervalMin !== undefined) notifyScanIntervalChanged(saved.pollIntervalMin);
-    }).catch(() => {});
+    }).catch(async () => {
+      try {
+        publishSettings(normalizeSettings(JSON.parse(await loadSettingsIPC() || '{}')));
+      } catch {}
+    });
   }, []);
 
   return [settings, update];

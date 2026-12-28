@@ -601,7 +601,8 @@ async function startPolling(): Promise<void> {
       }
 
       try {
-        await withTimeout(saveFreeWeekendCacheIPC({ payload: JSON.stringify(merged) }), 3000, 0);
+        const saved = await withTimeout(saveFreeWeekendCacheIPC({ payload: JSON.stringify(merged) }), 3000, 0);
+        if (!saved) log('Free Weekend cache save failed');
       } catch {}
       void _updateNewGamesIndicator();
       const weekendSummary = `Weekend scan complete — ${merged.length} game(s) playable for free`;
@@ -677,11 +678,12 @@ async function startPolling(): Promise<void> {
       }
 
       try {
-        await withTimeout(
+        const saved = await withTimeout(
           saveFreeGamesCacheIPC({ payload: JSON.stringify(games) }),
           3000,
           0,
         );
+        if (!saved) log('Free games cache save failed');
       } catch {}
 
       const apiOwned = await withTimeout(
@@ -708,9 +710,16 @@ async function startPolling(): Promise<void> {
 
   const recordDailyScanIfActive = (ok: boolean): void => {
     if (!isDailyModeNow() || !ok) return;
-    lastDailyScanTs = Date.now();
-    withTimeout(saveLastDailyScanIPC({ payload: JSON.stringify({ ts: lastDailyScanTs }) }), 3000, 0)
-      .then(() => dlog('Once-a-day mode — scan complete, next scan in 24h'))
+    const ts = Date.now();
+    withTimeout(saveLastDailyScanIPC({ payload: JSON.stringify({ ts }) }), 3000, 0)
+      .then((saved) => {
+        if (!saved) {
+          log('Daily scan timestamp save failed');
+          return;
+        }
+        lastDailyScanTs = ts;
+        dlog('Once-a-day mode — scan complete, next scan in 24h');
+      })
       .catch(() => {});
   };
 
