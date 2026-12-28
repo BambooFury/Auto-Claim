@@ -2,6 +2,7 @@ import { definePlugin, sleep, toaster } from 'millennium';
 import type { BrowserView, BrowserViewPopup } from 'millennium';
 import React, { useEffect } from 'react';
 import { mergeGameLists } from './gameLists';
+import { withTimeout } from './timeout';
 import { runScan } from './scanner';
 import { scanFreeWeekend, WeekendGame } from './scanner/freeweekend';
 import { notifyScanDataChanged, registerScanTrigger, setIndicatorEnabled, setNewGamesCount, setScanBusyState, setScanProgress, setNextScanTime, subscribeScanIntervalChanges } from './scanControl';
@@ -107,13 +108,6 @@ function _clearAutoclaimTimers(): void {
     clearTimeout(_autoclaimNextScanTimer);
     _autoclaimNextScanTimer = null;
   }
-}
-
-function withTimeout<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
-  return Promise.race([
-    p,
-    new Promise<T>((res) => setTimeout(() => res(fallback), ms)),
-  ]);
 }
 
 const DAILY_MODE_MIN = 1440;
@@ -259,10 +253,7 @@ async function addViaHiddenPopup(appid: number): Promise<boolean> {
       const remaining = deadline - Date.now();
       if (Date.now() >= nextOwnershipCheckAt) {
         nextOwnershipCheckAt = Date.now() + 5000;
-        const owned = await Promise.race([
-          ownershipConfirmed(appid),
-          sleep(remaining).then(() => false),
-        ]);
+        const owned = await withTimeout(ownershipConfirmed(appid), remaining, false);
         if (owned) return true;
       } else {
         await sleep(Math.min(500, remaining, nextOwnershipCheckAt - Date.now()));
@@ -326,16 +317,10 @@ let steamReadyPromise: Promise<void> | undefined;
 function waitForSteamReady(): Promise<void> {
   if (!steamReadyPromise) {
     steamReadyPromise = (async () => {
-      await Promise.race([
-        new Promise<void>((resolve) => {
-          const check = () => {
-            if ((window as any).appStore) resolve();
-            else setTimeout(check, 1000);
-          };
-          check();
-        }),
-        new Promise<void>((resolve) => setTimeout(resolve, 30000)),
-      ]);
+      const deadline = Date.now() + 30000;
+      while (!(window as any).appStore && Date.now() < deadline) {
+        await sleep(Math.min(1000, deadline - Date.now()));
+      }
       await sleep(3000);
     })();
   }

@@ -1,17 +1,11 @@
 import { callable } from 'millennium';
 import { isAlreadyInLibrary } from './ipc';
+import { withTimeout } from './timeout';
 
 const logIPC = callable<[{ payload: string }], number>('log_plugin');
 const log = (msg: string) => { logIPC({ payload: msg }).catch(() => {}); };
 
 const TTL_MS = 5 * 60 * 1000;
-
-function bounded<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
-  return Promise.race([
-    p,
-    new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms)),
-  ]);
-}
 
 const cached = new Map<number, { owned: boolean; ts: number }>();
 const inflight = new Map<string, Promise<Map<number, boolean | null> | null>>();
@@ -44,7 +38,7 @@ async function fetchOwnershipViaStore(appids: number[]): Promise<Map<number, boo
 
   try {
     const url = 'https://store.steampowered.com/api/appuserdetails/?appids=' + needApi.join(',') + '&cc=us&_=' + Date.now();
-    const r = await bounded(
+    const r = await withTimeout(
       fetch(url, { credentials: 'include', cache: 'no-store' }).then((x) => x.json()),
       12000,
       null,
@@ -63,7 +57,7 @@ async function fetchOwnershipViaStore(appids: number[]): Promise<Map<number, boo
   const missing = needApi.filter((id) => !owned.has(id));
   if (missing.length > 0) {
     try {
-      const r2 = await bounded(
+      const r2 = await withTimeout(
         fetch('https://store.steampowered.com/dynamicstore/userdata/?_=' + Date.now(), { credentials: 'include', cache: 'no-store' })
           .then((x) => x.json()),
         12000,
