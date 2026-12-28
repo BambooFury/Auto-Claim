@@ -182,8 +182,13 @@ async function addViaHiddenPopup(appid: number): Promise<boolean> {
 
   let claimTriggered = false;
   let succeeded = false;
+  let claimTimer: ReturnType<typeof setTimeout> | undefined;
+  let loadTimer: ReturnType<typeof setTimeout> | undefined;
+  let onFinishedRequest: ((currentURL: string) => void) | undefined;
 
+  try {
   const triggerClaim = () => {
+    claimTimer = undefined;
     if (claimTriggered) return;
     claimTriggered = true;
     const js = String.raw`(function() {
@@ -236,14 +241,15 @@ async function addViaHiddenPopup(appid: number): Promise<boolean> {
     popup.LoadURL(`javascript:${js}`);
   };
 
-  const onFinishedRequest = (currentURL: string) => {
+  onFinishedRequest = (currentURL: string) => {
     if (currentURL && currentURL.indexOf(`/app/${appid}`) !== -1) {
-      setTimeout(triggerClaim, 800);
+      if (claimTimer === undefined) claimTimer = setTimeout(triggerClaim, 800);
     }
   };
-  popup.on('finished-request', onFinishedRequest);
+    popup.on('finished-request', onFinishedRequest);
 
-  setTimeout(() => {
+  loadTimer = setTimeout(() => {
+    loadTimer = undefined;
     popup.LoadURL(storeUrl);
   }, 500);
 
@@ -274,14 +280,18 @@ async function addViaHiddenPopup(appid: number): Promise<boolean> {
     dlog(`[${appid}] hidden-popup: timed out after ${TIMEOUT_MS / 1000}s`);
   }
 
-  popup.off('finished-request', onFinishedRequest);
-
-  try {
-    if (popupWindow && !popupWindow.closed) popupWindow.close();
-  } catch {}
-  bv.Destroy(popup);
-
   return succeeded;
+  } finally {
+    if (loadTimer !== undefined) clearTimeout(loadTimer);
+    if (claimTimer !== undefined) clearTimeout(claimTimer);
+    if (onFinishedRequest) {
+      try { popup.off('finished-request', onFinishedRequest); } catch {}
+    }
+    try {
+      if (popupWindow && !popupWindow.closed) popupWindow.close();
+    } catch {}
+    try { bv.Destroy(popup); } catch {}
+  }
 }
 
 async function ownershipConfirmed(appid: number): Promise<boolean> {
