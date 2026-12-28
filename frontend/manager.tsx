@@ -283,6 +283,19 @@ function GameRow({ game, owned, claimStatus }: { game: FreeGame; owned: boolean;
   );
 }
 
+const countdownFormatters = new Map<string, Intl.NumberFormat>();
+
+function formatCountdownUnit(value: number, unit: 'hour' | 'minute' | 'second'): string {
+  const locale = currentLocale();
+  const key = `${locale}:${unit}`;
+  let formatter = countdownFormatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'short' });
+    countdownFormatters.set(key, formatter);
+  }
+  return formatter.format(value);
+}
+
 function formatScanCountdown(ms: number): string {
   const seconds = Math.max(0, Math.ceil(ms / 1000));
   const units: Array<[number, 'hour' | 'minute' | 'second']> = [
@@ -292,9 +305,7 @@ function formatScanCountdown(ms: number): string {
   ];
   return units
     .filter(([value, unit]) => value > 0 || unit === 'second')
-    .map(([value, unit]) => new Intl.NumberFormat(currentLocale(), {
-      style: 'unit', unit, unitDisplay: 'short',
-    }).format(value))
+    .map(([value, unit]) => formatCountdownUnit(value, unit))
     .join(' ');
 }
 
