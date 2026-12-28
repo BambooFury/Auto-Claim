@@ -37,17 +37,21 @@ export async function runScan(log?: ScannerLogger, onProgress?: (progress: ScanP
   onProgress?.({ stage: 'verify', current: 0, total: allHits.length });
 
   let verified = 0;
+  let gamerPowerVerified = false;
   for (const hit of allHits) {
     if (signal?.aborted) break;
     const game = await verifyAndDecorate(hit, log, signal);
     if (signal?.aborted) break;
     verified += 1;
     onProgress?.({ stage: 'verify', current: verified, total: allHits.length });
-    if (game) accepted.push(game);
+    if (game) {
+      accepted.push(game);
+      if (hit.fromGamerPower) gamerPowerVerified = true;
+    }
   }
 
   return {
     games: accepted,
-    anyOk: steamResult.anyOk,
+    anyOk: steamResult.anyOk || gamerPowerVerified,
   };
 }
