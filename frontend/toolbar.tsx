@@ -92,7 +92,7 @@ const TOOLBAR_STYLES = `
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--color-online, #5dc26a);
+  background: #e05252;
   pointer-events: none;
 }
 .autoclaim-toolbar-badge.is-hidden {
