@@ -28,7 +28,7 @@ import {
   loadOwnedFromGrabbed,
   loadSettingsIPC,
 } from './ipc';
-import { getNextScanTime, getScanProgress, isScanBusy, requestManualScan, resetNewGamesCount, subscribeScanProgress, subscribeScanState, type ScanProgressState } from './scanControl';
+import { getNextScanTime, getScanProgress, isScanBusy, requestManualScan, resetNewGamesCount, subscribeScanData, subscribeScanProgress, subscribeScanState, type ScanProgressState } from './scanControl';
 import { subscribeClaimState, getClaimSnapshot } from './claimState';
 import { SettingsRows, useLocalization, usePluginSettings } from './settingsRows';
 import { SteamDialog } from './steamDialog';
@@ -410,7 +410,7 @@ function GamesTab({ filterMode }: { filterMode: FilterMode }): React.JSX.Element
     return () => clearInterval(timer);
   }, []);
 
-  useEffect(() => subscribeScanState(() => { void refresh(); }), [refresh]);
+  useEffect(() => subscribeScanData(() => { void refresh(); }), [refresh]);
 
   const visible = useMemo(() => {
     let list = games;
@@ -486,7 +486,6 @@ function GamesTab({ filterMode }: { filterMode: FilterMode }): React.JSX.Element
           onClick={async () => {
             const ok = await requestManualScan();
             setScanState(ok ? 'ok' : 'fail');
-            void refresh();
           }}
         >
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: '7px' }}>

@@ -3,7 +3,7 @@ import type { BrowserView, BrowserViewPopup } from 'millennium';
 import React, { useEffect } from 'react';
 import { runScan } from './scanner';
 import { scanFreeWeekend, WeekendGame } from './scanner/freeweekend';
-import { registerScanTrigger, setIndicatorEnabled, setNewGamesCount, setScanBusyState, setScanProgress, setNextScanTime, subscribeScanIntervalChanges } from './scanControl';
+import { notifyScanDataChanged, registerScanTrigger, setIndicatorEnabled, setNewGamesCount, setScanBusyState, setScanProgress, setNextScanTime, subscribeScanIntervalChanges } from './scanControl';
 import { resetClaimState, setClaiming, setClaimed, setClaimFailed } from './claimState';
 import { ManagerSettingsTab, registerManager } from './manager';
 import { setupToolbar } from './toolbar';
@@ -606,7 +606,8 @@ async function startPolling(): Promise<void> {
 
       try {
         const saved = await withTimeout(saveFreeWeekendCacheIPC({ payload: JSON.stringify(merged) }), 3000, 0);
-        if (!saved) log('Free Weekend cache save failed');
+        if (saved) notifyScanDataChanged();
+        else log('Free Weekend cache save failed');
       } catch {}
       void _updateNewGamesIndicator();
       const weekendSummary = `Weekend scan complete — ${merged.length} game(s) playable for free`;
@@ -687,7 +688,8 @@ async function startPolling(): Promise<void> {
           3000,
           0,
         );
-        if (!saved) log('Free games cache save failed');
+        if (saved) notifyScanDataChanged();
+        else log('Free games cache save failed');
       } catch {}
 
       const apiOwned = await withTimeout(

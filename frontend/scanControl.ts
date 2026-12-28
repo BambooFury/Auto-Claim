@@ -3,6 +3,7 @@ type ScanTrigger = () => Promise<boolean>;
 let scanTrigger: ScanTrigger | null = null;
 let scanBusy = false;
 const listeners = new Set<() => void>();
+const dataListeners = new Set<() => void>();
 
 function notify(): void {
   for (const fn of Array.from(listeners)) {
@@ -21,6 +22,17 @@ export function isScanBusy(): boolean {
 export function subscribeScanState(fn: () => void): () => void {
   listeners.add(fn);
   return () => { listeners.delete(fn); };
+}
+
+export function subscribeScanData(fn: () => void): () => void {
+  dataListeners.add(fn);
+  return () => { dataListeners.delete(fn); };
+}
+
+export function notifyScanDataChanged(): void {
+  for (const fn of Array.from(dataListeners)) {
+    try { fn(); } catch {}
+  }
 }
 
 export function setScanBusyState(busy: boolean): void {
