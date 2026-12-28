@@ -310,6 +310,8 @@ function formatScanCountdown(ms: number): string {
 
 function EmptyState(): React.JSX.Element {
   const nextScan = useSyncExternalStore(subscribeScanState, getNextScanTime);
+  const scanBusy = useSyncExternalStore(subscribeScanState, isScanBusy);
+  const progress = useSyncExternalStore(subscribeScanProgress, getScanProgress);
   const [now, setNow] = useState(Date.now);
 
   useEffect(() => {
@@ -343,7 +345,12 @@ function EmptyState(): React.JSX.Element {
       >
         {t("You're all caught up")}
       </div>
-      {nextScan !== null && (
+      {scanBusy || nextScan === null ? (
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', marginTop: '-10px', color: 'var(--secondary-text-color, rgba(255,255,255,0.5))' }}>
+          <Spinner style={{ width: '14px', height: '14px', flex: '0 0 14px' }} />
+          <span>{scanOperationText(progress)}</span>
+        </div>
+      ) : (
         <div style={{ fontSize: '13px', marginTop: '-10px', color: 'var(--secondary-text-color, rgba(255,255,255,0.5))' }}>
           {t('Next scan in {time}', { time: formatScanCountdown(nextScan - now) })}
         </div>
@@ -354,7 +361,7 @@ function EmptyState(): React.JSX.Element {
 
 function scanOperationText(progress: ScanProgressState | null): string {
   if (progress && progress.stage === 'verify' && progress.total > 0) {
-    return `${t('Verifying games…')} ${progress.current}/${progress.total}`;
+    return t('Verifying games…');
   }
   if (progress && progress.stage === 'giveaways') {
     return t('Checking giveaways…');
