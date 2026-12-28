@@ -14,12 +14,21 @@ export async function safeFetch(
   timeoutMs: number,
   log?: ScannerLogger,
 ): Promise<HttpResponse | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const body = await fetchUrlViaCurl({ payload: url });
+    const body = await Promise.race([
+      fetchUrlViaCurl({ payload: url }),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('request timed out')), timeoutMs);
+      }),
+    ]);
     if (!body || body.length === 0) return null;
     return { ok: true, status: 200, body };
-  } catch {
+  } catch (error) {
+    log?.warn(`[scanner] request failed or timed out after ${timeoutMs}ms: ${String(error)}`);
     return null;
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
   }
 }
 
