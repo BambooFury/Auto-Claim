@@ -358,6 +358,7 @@ local function _build_curl_ffi()
                              STARTUPINFOW* lpStartupInfo,
                              PROCESS_INFORMATION* lpProcessInformation);
         DWORD WaitForSingleObject(HANDLE hHandle, DWORD dwMilliseconds);
+        BOOL  TerminateProcess(HANDLE hProcess, unsigned int uExitCode);
         BOOL  CloseHandle(HANDLE hObject);
         int   MultiByteToWideChar(unsigned int CodePage, DWORD dwFlags,
                                   const char* lpMultiByteStr, int cbMultiByte,
@@ -387,6 +388,7 @@ local function _build_curl_ffi()
         local rnd = string.format("%d_%d", os.time(), math.random(1, 1000000))
         local tmp_body = fs.join(tmp_dir, "autoclaim_curl_" .. rnd .. ".body")
         local tmp_err  = fs.join(tmp_dir, "autoclaim_curl_" .. rnd .. ".err")
+        local tmp_headers = fs.join(tmp_dir, "autoclaim_curl_" .. rnd .. ".headers")
 
         local cmdline = string.format(
             'curl.exe -sS -L --ssl-revoke-best-effort --max-time %d --retry 2 --retry-delay 1 ' ..
@@ -394,8 +396,8 @@ local function _build_curl_ffi()
             'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36" ' ..
             '-H "Accept: application/json, text/plain, */*" ' ..
             '-H "Accept-Language: en-US,en;q=0.9" ' ..
-            '--stderr "%s" -o "%s" "%s"',
-            _CURL_TIMEOUT_S, tmp_err, tmp_body, url
+            '--stderr "%s" -D "%s" -o "%s" "%s"',
+            _CURL_TIMEOUT_S, tmp_err, tmp_headers, tmp_body, url
         )
 
         local wcmd = utf8_to_wide(cmdline)
@@ -412,12 +414,24 @@ local function _build_curl_ffi()
         if res == 0 then
             os.remove(tmp_body)
             os.remove(tmp_err)
+            os.remove(tmp_headers)
             return nil, "CreateProcessW failed (curl.exe not found?)"
         end
 
-        kernel32.WaitForSingleObject(pi.hProcess, WAIT_TIMEOUT_MS)
+        local wait_result = kernel32.WaitForSingleObject(pi.hProcess, WAIT_TIMEOUT_MS)
+        if wait_result ~= 0 then
+            kernel32.TerminateProcess(pi.hProcess, 1)
+            kernel32.WaitForSingleObject(pi.hProcess, 5000)
+        end
         kernel32.CloseHandle(pi.hProcess)
         kernel32.CloseHandle(pi.hThread)
+
+        if wait_result ~= 0 then
+            os.remove(tmp_body)
+            os.remove(tmp_err)
+            os.remove(tmp_headers)
+            return nil, "curl process timed out or failed", 0
+        end
 
         local body = ""
         local f = io.open(tmp_body, "rb")
@@ -427,6 +441,15 @@ local function _build_curl_ffi()
         end
 
         local err_msg = nil
+        local status = 0
+        local headers = io.open(tmp_headers, "rb")
+        if headers then
+            local content = headers:read("*a") or ""
+            headers:close()
+            for code in content:gmatch("HTTP/%S+%s+(%d%d%d)") do
+                status = tonumber(code) or 0
+            end
+        end
         if #body == 0 then
             local ef = io.open(tmp_err, "rb")
             if ef then
@@ -440,7 +463,8 @@ local function _build_curl_ffi()
 
         os.remove(tmp_body)
         os.remove(tmp_err)
-        return body, err_msg
+        os.remove(tmp_headers)
+        return body, err_msg, status
     end
 end
 
@@ -518,7 +542,17 @@ function fetch_url_via_curl_ipc(data)
     local url = extract_payload(data)
     if not _is_safe_http_url(url) then return "" end
 
-    local body, err_msg, status = _curl_popen(url)
+    local body, err_msg, status
+    if _IS_WIN then
+        local curl = _curl_ffi_get()
+        if curl then
+            body, err_msg, status = curl(url)
+        else
+            err_msg, status = "Windows process API unavailable", 0
+        end
+    else
+        body, err_msg, status = _curl_popen(url)
+    end
 
     if not body or #body == 0 or not status then
         local reason = err_msg or "unknown"
