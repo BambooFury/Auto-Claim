@@ -203,6 +203,36 @@ function save_grabbed_ipc(data)
 end
 
 ---@ffi
+---@param data table
+---@return integer
+function update_grabbed_ipc(data)
+    local payload = extract_payload(data)
+    local ok, update = pcall(cjson.decode, payload or "")
+    if not ok or type(update) ~= "table" then return 0 end
+    local sid, entry = update.steamid, update.entry
+    if type(sid) ~= "string" or sid == "" or sid ~= _current_steamid then return 0 end
+    if type(entry) ~= "table" or type(entry.appid) ~= "number" or
+        type(entry.name) ~= "string" or type(entry.grabbed_at) ~= "number" or
+        type(entry.added) ~= "boolean" then return 0 end
+
+    local raw = load_grabbed_ipc()
+    local decoded, history = pcall(cjson.decode, raw)
+    if not decoded or not _is_array_table(history) then return 0 end
+    local found = false
+    for i, previous in ipairs(history) do
+        if type(previous) == "table" and previous.appid == entry.appid then
+            history[i] = entry
+            found = true
+            break
+        end
+    end
+    if not found then table.insert(history, 1, entry) end
+    local encoded, result = pcall(cjson.encode, history)
+    if not encoded or not write_file(_grabbed_file_for_current_user(), result) then return 0 end
+    return 1
+end
+
+---@ffi
 ---@return string
 function load_settings_ipc()
     return read_file(SETTINGS_FILE) or "{}"

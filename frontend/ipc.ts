@@ -6,7 +6,7 @@ type StrIn = [{ payload: string }];
 type Empty = [];
 
 export const loadGrabbedIPC = callable<Empty, string>('load_grabbed_ipc');
-export const saveGrabbedIPC = callable<StrIn, number>('save_grabbed_ipc');
+export const updateGrabbedIPC = callable<StrIn, number>('update_grabbed_ipc');
 export const loadSettingsIPC = callable<Empty, string>('load_settings_ipc');
 export const saveSettingsIPC = callable<StrIn, number>('save_settings_ipc');
 export const loadFreeGamesCacheIPC = callable<Empty, string>('load_free_games_cache_ipc');

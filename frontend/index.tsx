@@ -34,14 +34,13 @@ import {
   releaseClaimLockIPC,
   saveFreeGamesCacheIPC,
   saveFreeWeekendCacheIPC,
-  saveGrabbedIPC,
+  updateGrabbedIPC,
   saveLastDailyScanIPC,
   setCurrentSteamIdIPC,
   tryAcquireClaimLockIPC,
 } from './ipc';
 
 const loadGrabbed = loadGrabbedIPC;
-const saveGrabbed = saveGrabbedIPC;
 const loadSettings = loadSettingsIPC;
 const log = (msg: string) => { logIPC({ payload: msg }).catch(() => {}); };
 
@@ -404,24 +403,16 @@ async function startPolling(): Promise<void> {
       try {
         if (generation !== accountGeneration) return;
         const sidAtStart = knownSid;
-        const raw = await withTimeout(loadGrabbed(), 3000, '');
-        if (!raw) throw new Error('load_grabbed_ipc timed out or returned no data');
-        const arr: GrabbedEntry[] = JSON.parse(raw);
-        if (!Array.isArray(arr)) throw new Error('load_grabbed_ipc returned invalid data');
-        if (generation !== accountGeneration) return;
-        const idx = arr.findIndex((e) => e.appid === game.appid);
         const entry: GrabbedEntry = {
           appid: game.appid,
           name: game.name,
           grabbed_at: Math.floor(Date.now() / 1000),
           added,
         };
-        if (idx >= 0) arr[idx] = entry;
-        else arr.unshift(entry);
-
         if (generation !== accountGeneration || knownSid !== sidAtStart) return;
-        const saved = await withTimeout(saveGrabbed({ payload: JSON.stringify(arr) }), 3000, 0);
-        if (!saved) throw new Error('save_grabbed_ipc returned 0');
+        const saved = await withTimeout(updateGrabbedIPC({ payload: JSON.stringify({ steamid: sidAtStart, entry }) }), 3000, 0);
+        if (!saved) throw new Error('update_grabbed_ipc returned 0');
+        if (generation !== accountGeneration || knownSid !== sidAtStart) return;
         if (added) grabbedSet.add(game.appid);
         notifiedSet.add(game.appid);
         if (added) _globalGrabbedAppids.add(game.appid);
