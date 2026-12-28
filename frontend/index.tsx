@@ -435,6 +435,7 @@ async function startPolling(): Promise<void> {
   }
 
   async function processGame(game: FreeGame, apiOwned: Set<number> | null, generation: number): Promise<void> {
+    let claimStarted = false;
     const ownedNow = (): boolean =>
       (apiOwned !== null ? apiOwned.has(game.appid) : false) || isAlreadyInLibrary(game.appid);
 
@@ -519,17 +520,23 @@ async function startPolling(): Promise<void> {
         log(`${game.name} — showing notification`);
         showFreeGameNotification(game, async () => {
           setClaiming(game.appid);
-          const added = await addGameToLibrary(game.appid);
-          if (generation !== accountGeneration) return;
-          if (added) setClaimed(game.appid); else setClaimFailed(game.appid);
-          await recordGrabbed(game, added && isAlreadyInLibrary(game.appid), generation);
-          dlog(`${game.name} — grabbed via click (${added ? 'added' : 'failed'})`);
+          try {
+            const added = await addGameToLibrary(game.appid);
+            if (generation !== accountGeneration) return;
+            if (added) setClaimed(game.appid); else setClaimFailed(game.appid);
+            await recordGrabbed(game, added && isAlreadyInLibrary(game.appid), generation);
+            dlog(`${game.name} — grabbed via click (${added ? 'added' : 'failed'})`);
+          } catch (e) {
+            if (generation === accountGeneration) setClaimFailed(game.appid);
+            log(`manual claim error for ${game.name}: ${String(e)}`);
+          }
         });
         await recordGrabbed(game, false, generation);
         return;
       }
 
       setClaiming(game.appid);
+      claimStarted = true;
       const added = await addGameToLibrary(game.appid);
       if (generation !== accountGeneration) return;
       if (added) {
@@ -553,6 +560,7 @@ async function startPolling(): Promise<void> {
         }
       }
     } catch (e) {
+      if (claimStarted && generation === accountGeneration) setClaimFailed(game.appid);
       log(`processGame error for ${game.name}: ${String(e)}`);
     }
   }
