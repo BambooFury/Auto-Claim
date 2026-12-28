@@ -74,7 +74,7 @@ end
 
 local function _migrate_all_data()
     local created, create_err = fs.create_directories(DATA_DIR)
-    if not created then
+    if created == nil then
         logger:warn("[AutoClaim] could not create data directory: " .. tostring(create_err))
         return
     end
