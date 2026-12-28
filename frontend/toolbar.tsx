@@ -173,17 +173,35 @@ export async function patchUrlBar(doc: Document): Promise<void> {
     };
     placeContainer();
 
-    reactRootOwner.createRoot(container).render(<ToolbarButton />);
+    const root = reactRootOwner.createRoot(container);
+    root.render(<ToolbarButton />);
 
-    const observer = new MutationObserver(() => {
-      if (container.isConnected) {
+    const cleanup = () => {
+      observer.disconnect();
+      clearInterval(connectionCheck);
+      doc.defaultView?.removeEventListener('unload', cleanup);
+      root.unmount();
+      container.remove();
+    };
+    const checkConnection = () => {
+      if (urlBar.isConnected) {
         placeContainer();
         return;
       }
-      observer.disconnect();
+      cleanup();
       void patchUrlBar(doc);
-    });
-    observer.observe(doc.documentElement, { childList: true, subtree: true });
+    };
+    const observer = new MutationObserver(checkConnection);
+    observer.observe(urlBar, { childList: true });
+    const parent = urlBar.parentElement;
+    if (parent) {
+      observer.observe(parent, { childList: true });
+      if (parent.parentElement) observer.observe(parent.parentElement, { childList: true });
+    }
+    const connectionCheck = setInterval(() => {
+      if (!urlBar.isConnected || !container.isConnected) checkConnection();
+    }, 2000);
+    doc.defaultView?.addEventListener('unload', cleanup, { once: true });
   } finally {
     patchingDocuments.delete(doc);
   }
