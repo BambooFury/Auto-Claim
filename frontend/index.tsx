@@ -1,6 +1,7 @@
 import { definePlugin, sleep, toaster } from 'millennium';
 import type { BrowserView, BrowserViewPopup } from 'millennium';
 import React, { useEffect } from 'react';
+import { mergeGameLists } from './gameLists';
 import { runScan } from './scanner';
 import { scanFreeWeekend, WeekendGame } from './scanner/freeweekend';
 import { notifyScanDataChanged, registerScanTrigger, setIndicatorEnabled, setNewGamesCount, setScanBusyState, setScanProgress, setNextScanTime, subscribeScanIntervalChanges } from './scanControl';
@@ -70,10 +71,7 @@ async function _updateNewGamesIndicator(): Promise<void> {
     ]);
     const free: FreeGame[] = JSON.parse(freeRaw || '[]');
     const weekend: FreeGame[] = JSON.parse(weekendRaw || '[]');
-    const weekendIds = new Set(weekend.map((g) => g.appid));
-    const merged = free
-      .map((g) => (weekendIds.has(g.appid) ? { ...g, type: 'weekend' as const } : g))
-      .concat(weekend.filter((g) => !free.some((p) => p.appid === g.appid)));
+    const merged = mergeGameLists(free, weekend);
     let count = 0;
     for (const g of merged) {
       if (g.type && g.type !== 'game' && g.type !== 'weekend') continue;
@@ -591,8 +589,12 @@ async function startPolling(): Promise<void> {
 
       const nowSec = Date.now() / 1000;
       const merged = [...result];
+      const mergedIds = new Set(merged.map((g) => g.appid));
       for (const p of prev) {
-        if (p.until > nowSec && !merged.some((g) => g.appid === p.appid)) merged.push(p);
+        if (p.until > nowSec && !mergedIds.has(p.appid)) {
+          merged.push(p);
+          mergedIds.add(p.appid);
+        }
       }
 
       try {

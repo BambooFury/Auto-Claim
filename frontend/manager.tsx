@@ -10,6 +10,7 @@ import {
   routerHook,
 } from 'millennium';
 import React, { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { mergeGameLists } from './gameLists';
 import { MdCheck, MdCheckCircle, MdOpenInNew, MdRadar, MdRefresh, MdSettings, MdSportsEsports, MdStorefront } from './icons';
 import {
   DEFAULT_SETTINGS,
@@ -374,13 +375,7 @@ function GamesTab({ filterMode }: { filterMode: FilterMode }): React.JSX.Element
       setHideOwned(normalizeSettings(JSON.parse(settingsRaw || '{}')).hideOwned);
       const parsed: FreeGame[] = JSON.parse(gamesRaw || '[]');
       const weekend: FreeGame[] = JSON.parse(weekendRaw || '[]');
-      const weekendById = new Map(weekend.map((g) => [g.appid, g]));
-      const merged = parsed
-        .map((g) => {
-          const weekendGame = weekendById.get(g.appid);
-          return weekendGame ? { ...g, type: 'weekend', until: weekendGame.until } : g;
-        })
-        .concat(weekend.filter((g) => !parsed.some((p) => p.appid === g.appid)));
+      const merged = mergeGameLists(parsed, weekend);
 
       setGames(merged);
       setLoaded(true);
