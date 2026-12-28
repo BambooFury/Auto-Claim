@@ -29,7 +29,7 @@ local CLAIM_LOCK_TTL    = 60
 
 local function read_file(path)
     local f = io.open(path, "r")
-    if not f then return nil end
+    if not f then return nil, "could not open file: " .. tostring(path) end
     local body = f:read("*a")
     f:close()
     return body
@@ -123,8 +123,19 @@ end
 ---@ffi
 ---@return string
 function load_grabbed_ipc()
+    local path = _grabbed_file_for_current_user()
+    local content, read_error = read_file(path)
+    if content then return content end
 
-    return read_file(_grabbed_file_for_current_user()) or "[]"
+    local entries = fs.list(DATA_DIR)
+    if not entries then error(read_error) end
+
+    local filename = fs.filename(path)
+    for _, entry in ipairs(entries) do
+        if entry.name == filename then error(read_error) end
+    end
+
+    return "[]"
 end
 
 ---@ffi

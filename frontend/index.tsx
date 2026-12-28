@@ -378,8 +378,10 @@ async function startPolling(): Promise<void> {
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
         const sidAtStart = knownSid;
-        const raw = await withTimeout(loadGrabbed(), 3000, '[]');
-        const arr: GrabbedEntry[] = JSON.parse(raw || '[]');
+        const raw = await withTimeout(loadGrabbed(), 3000, '');
+        if (!raw) throw new Error('load_grabbed_ipc timed out or returned no data');
+        const arr: GrabbedEntry[] = JSON.parse(raw);
+        if (!Array.isArray(arr)) throw new Error('load_grabbed_ipc returned invalid data');
         const idx = arr.findIndex((e) => e.appid === game.appid);
         const entry: GrabbedEntry = {
           appid: game.appid,
