@@ -4,6 +4,7 @@ import {
   DialogButtonPrimary,
   DialogFooter,
   DialogHeader,
+  IconsModule,
   Navigation,
   ProgressBar,
   Spinner,
@@ -501,7 +502,7 @@ function GamesTab({ filterMode }: { filterMode: FilterMode }): React.JSX.Element
           }}
         >
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: '7px' }}>
-            <MdRadar size={16} />
+            <IconsModule.Search />
             {scanBusy ? t('Scanning…') : t('Scan Now')}
           </span>
         </DialogButtonPrimary>
