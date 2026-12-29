@@ -41,13 +41,6 @@ export const MdCheck = icon(
   </>,
 );
 
-export const MdFilterList = icon(
-  <>
-    <path fill="none" d="M0 0h24v24H0z" />
-    <path d="M10 18h4v-2h-4zM3 6v2h18V6zm3 7h12v-2H6z" />
-  </>,
-);
-
 export const MdOpenInNew = icon(
   <>
     <path fill="none" d="M0 0h24v24H0z" />

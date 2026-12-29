@@ -1,11 +1,12 @@
 import { definePlugin, sleep, toaster } from 'millennium';
 import type { BrowserView, BrowserViewPopup } from 'millennium';
-import React, { useEffect } from 'react';
-import { MdSettings } from './icons';
+import React from 'react';
+import { mergeGameLists } from './gameLists';
+import { withTimeout } from './timeout';
 import { runScan } from './scanner';
 import { scanFreeWeekend, WeekendGame } from './scanner/freeweekend';
-import { registerScanTrigger, setIndicatorEnabled, setNewGamesCount, setScanBusyState, setScanProgress } from './scanControl';
-import { setClaiming, setClaimed, setClaimFailed } from './claimState';
+import { notifyScanDataChanged, registerScanTrigger, setIndicatorEnabled, setNewGamesCount, setScanBusyState, setScanProgress, setNextScanTime, subscribeScanIntervalChanges } from './scanControl';
+import { resetClaimState, setClaiming, setClaimed, setClaimFailed } from './claimState';
 import { ManagerSettingsTab, registerManager } from './manager';
 import { setupToolbar } from './toolbar';
 import { clearOwnershipCache, setOwnershipOwner } from './ownership';
@@ -35,14 +36,13 @@ import {
   releaseClaimLockIPC,
   saveFreeGamesCacheIPC,
   saveFreeWeekendCacheIPC,
-  saveGrabbedIPC,
+  updateGrabbedIPC,
   saveLastDailyScanIPC,
   setCurrentSteamIdIPC,
   tryAcquireClaimLockIPC,
 } from './ipc';
 
 const loadGrabbed = loadGrabbedIPC;
-const saveGrabbed = saveGrabbedIPC;
 const loadSettings = loadSettingsIPC;
 const log = (msg: string) => { logIPC({ payload: msg }).catch(() => {}); };
 
@@ -50,7 +50,7 @@ const DEBUG_LOG = false;
 const dlog = (msg: string) => { if (DEBUG_LOG) log(msg); };
 
 const _globalGrabbedAppids = new Set<number>();
-const _notifiedAvailableAppids = new Set<number>();
+const _notifiedClaimedAppids = new Set<number>();
 
 async function _reloadGlobalGrabbed(): Promise<void> {
   try {
@@ -71,16 +71,13 @@ async function _updateNewGamesIndicator(): Promise<void> {
     ]);
     const free: FreeGame[] = JSON.parse(freeRaw || '[]');
     const weekend: FreeGame[] = JSON.parse(weekendRaw || '[]');
-    const weekendIds = new Set(weekend.map((g) => g.appid));
-    const merged = free
-      .map((g) => (weekendIds.has(g.appid) ? { ...g, type: 'weekend' as const } : g))
-      .concat(weekend.filter((g) => !free.some((p) => p.appid === g.appid)));
+    const merged = mergeGameLists(free, weekend);
     let count = 0;
     for (const g of merged) {
       if (g.type && g.type !== 'game' && g.type !== 'weekend') continue;
       if (isAlreadyInLibrary(g.appid)) continue;
       if (_globalGrabbedAppids.has(g.appid)) continue;
-      if (isSeen(g.appid)) continue;
+      if (isSeen(g.appid, g.type === 'weekend' ? 'weekend' : 'game')) continue;
       count++;
     }
     setNewGamesCount(count);
@@ -90,6 +87,7 @@ async function _updateNewGamesIndicator(): Promise<void> {
 const _autoclaimIntervals: Array<ReturnType<typeof setInterval>> = [];
 let _autoclaimNextScanTimer: ReturnType<typeof setTimeout> | null = null;
 let _autoclaimPollingStarted = false;
+let _unsubscribeScanInterval: (() => void) | null = null;
 
 function _trackInterval(fn: () => void, ms: number): ReturnType<typeof setInterval> {
   const id = setInterval(fn, ms);
@@ -98,6 +96,9 @@ function _trackInterval(fn: () => void, ms: number): ReturnType<typeof setInterv
 }
 
 function _clearAutoclaimTimers(): void {
+  _unsubscribeScanInterval?.();
+  _unsubscribeScanInterval = null;
+  setNextScanTime(null);
   while (_autoclaimIntervals.length) {
     const id = _autoclaimIntervals.pop();
     if (id !== undefined) clearInterval(id);
@@ -106,13 +107,6 @@ function _clearAutoclaimTimers(): void {
     clearTimeout(_autoclaimNextScanTimer);
     _autoclaimNextScanTimer = null;
   }
-}
-
-function withTimeout<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
-  return Promise.race([
-    p,
-    new Promise<T>((res) => setTimeout(() => res(fallback), ms)),
-  ]);
 }
 
 const DAILY_MODE_MIN = 1440;
@@ -129,8 +123,8 @@ function loadLastScanTs(data: any): number {
 
 function showFreeGameNotification(game: FreeGame, onClick: () => void, claimed = false): void {
   if (claimed) {
-    if (_globalGrabbedAppids.has(game.appid)) return;
-    _globalGrabbedAppids.add(game.appid);
+    if (_notifiedClaimedAppids.has(game.appid)) return;
+    _notifiedClaimedAppids.add(game.appid);
   } else {
     if (_globalGrabbedAppids.has(game.appid)) return;
     if (isSeen(game.appid)) return;
@@ -178,8 +172,13 @@ async function addViaHiddenPopup(appid: number): Promise<boolean> {
 
   let claimTriggered = false;
   let succeeded = false;
+  let claimTimer: ReturnType<typeof setTimeout> | undefined;
+  let loadTimer: ReturnType<typeof setTimeout> | undefined;
+  let onFinishedRequest: ((currentURL: string) => void) | undefined;
 
+  try {
   const triggerClaim = () => {
+    claimTimer = undefined;
     if (claimTriggered) return;
     claimTriggered = true;
     const js = String.raw`(function() {
@@ -232,50 +231,58 @@ async function addViaHiddenPopup(appid: number): Promise<boolean> {
     popup.LoadURL(`javascript:${js}`);
   };
 
-  const onFinishedRequest = (currentURL: string) => {
+  onFinishedRequest = (currentURL: string) => {
     if (currentURL && currentURL.indexOf(`/app/${appid}`) !== -1) {
-      setTimeout(triggerClaim, 800);
+      if (claimTimer === undefined) claimTimer = setTimeout(triggerClaim, 800);
     }
   };
-  popup.on('finished-request', onFinishedRequest);
+    popup.on('finished-request', onFinishedRequest);
 
-  setTimeout(() => {
+  loadTimer = setTimeout(() => {
+    loadTimer = undefined;
     popup.LoadURL(storeUrl);
   }, 500);
 
   const TIMEOUT_MS = 10_000;
-  const POLL_MS = 500;
-  const polls = Math.floor(TIMEOUT_MS / POLL_MS);
-  for (let i = 0; i < polls; i++) {
-    await sleep(POLL_MS);
-    if (await ownershipConfirmed(appid)) {
-      succeeded = true;
-      break;
-    }
-  }
-
-  if (!succeeded) {
-    if (claimTriggered) {
-      for (let i = 0; i < 10; i++) {
-        await sleep(1000);
-        if (await ownershipConfirmed(appid)) { succeeded = true; break; }
+  const CONFIRMATION_GRACE_MS = 10_000;
+  let nextOwnershipCheckAt = 0;
+  const waitForOwnership = async (deadline: number): Promise<boolean> => {
+    while (Date.now() < deadline) {
+      if (isAlreadyInLibrary(appid)) return true;
+      const remaining = deadline - Date.now();
+      if (Date.now() >= nextOwnershipCheckAt) {
+        nextOwnershipCheckAt = Date.now() + 5000;
+        const owned = await withTimeout(ownershipConfirmed(appid), remaining, false);
+        if (owned) return true;
+      } else {
+        await sleep(Math.min(500, remaining, nextOwnershipCheckAt - Date.now()));
       }
-      if (!succeeded) {
-        dlog(`[${appid}] hidden-popup: claim triggered but ownership not confirmed — will retry next scan`);
-      }
-    } else {
-      dlog(`[${appid}] hidden-popup: timed out after ${TIMEOUT_MS / 1000}s`);
     }
+    return false;
+  };
+
+  succeeded = await waitForOwnership(Date.now() + TIMEOUT_MS);
+  if (!succeeded && claimTriggered) {
+    succeeded = await waitForOwnership(Date.now() + CONFIRMATION_GRACE_MS);
+    if (!succeeded) {
+      dlog(`[${appid}] hidden-popup: claim triggered but ownership not confirmed — will retry next scan`);
+    }
+  } else if (!succeeded) {
+    dlog(`[${appid}] hidden-popup: timed out after ${TIMEOUT_MS / 1000}s`);
   }
-
-  popup.off('finished-request', onFinishedRequest);
-
-  try {
-    if (popupWindow && !popupWindow.closed) popupWindow.close();
-  } catch {}
-  bv.Destroy(popup);
 
   return succeeded;
+  } finally {
+    if (loadTimer !== undefined) clearTimeout(loadTimer);
+    if (claimTimer !== undefined) clearTimeout(claimTimer);
+    if (onFinishedRequest) {
+      try { popup.off('finished-request', onFinishedRequest); } catch {}
+    }
+    try {
+      if (popupWindow && !popupWindow.closed) popupWindow.close();
+    } catch {}
+    try { bv.Destroy(popup); } catch {}
+  }
 }
 
 async function ownershipConfirmed(appid: number): Promise<boolean> {
@@ -286,6 +293,7 @@ async function ownershipConfirmed(appid: number): Promise<boolean> {
 
 async function addGameToLibrary(appid: number): Promise<boolean> {
   const alreadyOwned = await isAppOwned(appid);
+  if (alreadyOwned === null) return false;
   if (alreadyOwned === true || isAlreadyInLibrary(appid)) return true;
 
   const acquired = await tryAcquireClaimLockIPC({ payload: String(appid) }).catch(() => 0);
@@ -308,16 +316,10 @@ let steamReadyPromise: Promise<void> | undefined;
 function waitForSteamReady(): Promise<void> {
   if (!steamReadyPromise) {
     steamReadyPromise = (async () => {
-      await Promise.race([
-        new Promise<void>((resolve) => {
-          const check = () => {
-            if ((window as any).appStore) resolve();
-            else setTimeout(check, 1000);
-          };
-          check();
-        }),
-        new Promise<void>((resolve) => setTimeout(resolve, 30000)),
-      ]);
+      const deadline = Date.now() + 30000;
+      while (!(window as any).appStore && Date.now() < deadline) {
+        await sleep(Math.min(1000, deadline - Date.now()));
+      }
       await sleep(3000);
     })();
   }
@@ -346,6 +348,7 @@ async function startPolling(): Promise<void> {
   void _updateNewGamesIndicator();
 
   let settings: PluginSettings = DEFAULT_SETTINGS;
+  let schedulerReady = false;
   const isDailyModeNow = () => settings.pollIntervalMin >= DAILY_MODE_MIN;
   let lastDailyScanTs = 0;
   let grabbedSet = new Set<number>();
@@ -353,6 +356,8 @@ async function startPolling(): Promise<void> {
   const skipLogged = new Set<number>();
   const failLogged = new Set<number>();
   let knownSid = '';
+  let accountGeneration = 0;
+  let grabbedWriteQueue = Promise.resolve();
   let lastScanSummary = '';
   let lastWeekendSummary = '';
 
@@ -361,8 +366,7 @@ async function startPolling(): Promise<void> {
       withTimeout(loadSettings(), 3000, '{}'),
       withTimeout(loadGrabbed(), 3000, '[]'),
     ]);
-    try { settings = normalizeSettings(JSON.parse(sRaw || '{}')); } catch {}
-    setLocalizationEnabled(settings.localized !== false);
+    try { applySettings(normalizeSettings(JSON.parse(sRaw || '{}'))); } catch {}
     try {
       const list: GrabbedEntry[] = JSON.parse(gRaw || '[]');
       grabbedSet = new Set(list.filter((e) => e.added !== false).map((e) => e.appid));
@@ -370,25 +374,27 @@ async function startPolling(): Promise<void> {
     } catch {}
   }
 
-  async function recordGrabbed(game: FreeGame, added: boolean): Promise<void> {
+  function recordGrabbed(game: FreeGame, added: boolean, generation = accountGeneration): Promise<void> {
+    const operation = grabbedWriteQueue.then(() => writeGrabbed(game, added, generation));
+    grabbedWriteQueue = operation.catch(() => {});
+    return operation;
+  }
+
+  async function writeGrabbed(game: FreeGame, added: boolean, generation: number): Promise<void> {
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
+        if (generation !== accountGeneration) return;
         const sidAtStart = knownSid;
-        const raw = await withTimeout(loadGrabbed(), 3000, '[]');
-        const arr: GrabbedEntry[] = JSON.parse(raw || '[]');
-        const idx = arr.findIndex((e) => e.appid === game.appid);
         const entry: GrabbedEntry = {
           appid: game.appid,
           name: game.name,
           grabbed_at: Math.floor(Date.now() / 1000),
           added,
         };
-        if (idx >= 0) arr[idx] = entry;
-        else arr.unshift(entry);
-
-        if (knownSid !== sidAtStart) throw new Error('account changed during grabbed.json update');
-        const saved = await withTimeout(saveGrabbed({ payload: JSON.stringify(arr) }), 3000, 0);
-        if (!saved) throw new Error('save_grabbed_ipc returned 0');
+        if (generation !== accountGeneration || knownSid !== sidAtStart) return;
+        const saved = await withTimeout(updateGrabbedIPC({ payload: JSON.stringify({ steamid: sidAtStart, entry }) }), 3000, 0);
+        if (!saved) throw new Error('update_grabbed_ipc returned 0');
+        if (generation !== accountGeneration || knownSid !== sidAtStart) return;
         if (added) grabbedSet.add(game.appid);
         notifiedSet.add(game.appid);
         if (added) _globalGrabbedAppids.add(game.appid);
@@ -405,7 +411,8 @@ async function startPolling(): Promise<void> {
     return SCAN_NAME_BLOCKLIST.some((re) => re.test(name.toLowerCase()));
   }
 
-  async function processGame(game: FreeGame, apiOwned: Set<number> | null): Promise<void> {
+  async function processGame(game: FreeGame, apiOwned: Set<number> | null, generation: number): Promise<void> {
+    let claimStarted = false;
     const ownedNow = (): boolean =>
       (apiOwned !== null ? apiOwned.has(game.appid) : false) || isAlreadyInLibrary(game.appid);
 
@@ -418,6 +425,7 @@ async function startPolling(): Promise<void> {
     };
 
     try {
+      if (generation !== accountGeneration) return;
       if (grabbedSet.has(game.appid)) {
         if (!skipLogged.has(game.appid)) {
           skipLogged.add(game.appid);
@@ -427,23 +435,25 @@ async function startPolling(): Promise<void> {
       }
 
       if (notifiedSet.has(game.appid) && (await confirmOwned())) {
+        if (generation !== accountGeneration) return;
         if (!skipLogged.has(game.appid)) {
           skipLogged.add(game.appid);
           dlog(`${game.name} — already notified & in library, upgrading to grabbed`);
         }
         grabbedSet.add(game.appid);
-        await recordGrabbed(game, true);
+        await recordGrabbed(game, true, generation);
         return;
       }
 
       if (ownedNow()) {
         const confirmed = await confirmOwned();
+        if (generation !== accountGeneration) return;
         if (!skipLogged.has(game.appid)) {
           skipLogged.add(game.appid);
           dlog(`${game.name} — already in library, skipping (${confirmed ? 'confirmed' : 'unconfirmed'})`);
         }
         grabbedSet.add(game.appid);
-        void recordGrabbed(game, confirmed);
+        await recordGrabbed(game, confirmed, generation);
         return;
       }
 
@@ -471,8 +481,9 @@ async function startPolling(): Promise<void> {
         const raw = await withTimeout(loadSettings(), 1000, '');
         if (raw) liveSettings = normalizeSettings(JSON.parse(raw));
       } catch {}
+      if (generation !== accountGeneration) return;
 
-      const notifyOnly = liveSettings.filterMode === 'all' || !liveSettings.autoAdd;
+      const notifyOnly = !liveSettings.autoAdd;
 
       if (notifyOnly) {
         if (notifiedSet.has(game.appid)) {
@@ -486,30 +497,38 @@ async function startPolling(): Promise<void> {
         log(`${game.name} — showing notification`);
         showFreeGameNotification(game, async () => {
           setClaiming(game.appid);
-          const added = await addGameToLibrary(game.appid);
-          if (added) setClaimed(game.appid); else setClaimFailed(game.appid);
-          await recordGrabbed(game, added && isAlreadyInLibrary(game.appid));
-          dlog(`${game.name} — grabbed via click (${added ? 'added' : 'failed'})`);
+          try {
+            const added = await addGameToLibrary(game.appid);
+            if (generation !== accountGeneration) return;
+            if (added) setClaimed(game.appid); else setClaimFailed(game.appid);
+            await recordGrabbed(game, added && isAlreadyInLibrary(game.appid), generation);
+            dlog(`${game.name} — grabbed via click (${added ? 'added' : 'failed'})`);
+          } catch (e) {
+            if (generation === accountGeneration) setClaimFailed(game.appid);
+            log(`manual claim error for ${game.name}: ${String(e)}`);
+          }
         });
-        await recordGrabbed(game, false);
+        await recordGrabbed(game, false, generation);
         return;
       }
 
       setClaiming(game.appid);
+      claimStarted = true;
       const added = await addGameToLibrary(game.appid);
+      if (generation !== accountGeneration) return;
       if (added) {
         setClaimed(game.appid);
-        await recordGrabbed(game, true);
+        await recordGrabbed(game, true, generation);
         if (liveSettings.notifyOnGrab) {
           showFreeGameNotification(game, () => {
             (window as any).SteamClient?.Apps?.ShowStore?.(game.appid, 0);
-          });
+          }, true);
         }
         failLogged.delete(game.appid);
         log(`${game.name} — successfully added to library`);
       } else {
         setClaimFailed(game.appid);
-        await recordGrabbed(game, false);
+        await recordGrabbed(game, false, generation);
         if (!failLogged.has(game.appid)) {
           failLogged.add(game.appid);
           dlog(`${game.name} — claim not confirmed yet, will keep retrying in background`);
@@ -518,6 +537,7 @@ async function startPolling(): Promise<void> {
         }
       }
     } catch (e) {
+      if (claimStarted && generation === accountGeneration) setClaimFailed(game.appid);
       log(`processGame error for ${game.name}: ${String(e)}`);
     }
   }
@@ -553,12 +573,18 @@ async function startPolling(): Promise<void> {
 
       const nowSec = Date.now() / 1000;
       const merged = [...result];
+      const mergedIds = new Set(merged.map((g) => g.appid));
       for (const p of prev) {
-        if (p.until > nowSec && !merged.some((g) => g.appid === p.appid)) merged.push(p);
+        if (p.until > nowSec && !mergedIds.has(p.appid)) {
+          merged.push(p);
+          mergedIds.add(p.appid);
+        }
       }
 
       try {
-        await withTimeout(saveFreeWeekendCacheIPC({ payload: JSON.stringify(merged) }), 3000, 0);
+        const saved = await withTimeout(saveFreeWeekendCacheIPC({ payload: JSON.stringify(merged) }), 3000, 0);
+        if (saved) notifyScanDataChanged();
+        else log('Free Weekend cache save failed');
       } catch {}
       void _updateNewGamesIndicator();
       const weekendSummary = `Weekend scan complete — ${merged.length} game(s) playable for free`;
@@ -576,9 +602,9 @@ async function startPolling(): Promise<void> {
 
       for (const g of result) {
         if (isAlreadyInLibrary(g.appid)) continue;
-        if (isSeen(g.appid)) continue;
+        if (isSeen(g.appid, 'weekend')) continue;
         if (notifiedSet.has(g.appid) || grabbedSet.has(g.appid)) continue;
-        markSeen(g.appid);
+        markSeen(g.appid, 'weekend');
         dlog(`Free weekend detected: ${g.name} (${g.appid})`);
         showWeekendNotification(g);
         await sleep(1500);
@@ -588,8 +614,9 @@ async function startPolling(): Promise<void> {
     }
   }
 
-  async function runOneScan(): Promise<boolean> {
+  async function runOneScan(generation: number): Promise<boolean> {
     await reloadState();
+    if (generation !== accountGeneration) return false;
     dlog('Scanning Steam Store for 100% discounts...');
 
     try {
@@ -597,31 +624,30 @@ async function startPolling(): Promise<void> {
         info: (m: string) => dlog(m),
         warn: (m: string) => dlog(m),
       };
-      const result = await withTimeout(
-        runScan(scannerLog, (progress) => setScanProgress(progress)),
-        120000,
-        { games: [] as FreeGame[], anyOk: false } as { games: FreeGame[]; anyOk: boolean },
-      );
+      const scanController = new AbortController();
+      let scanTimedOut = false;
+      const scanTimer = setTimeout(() => {
+        scanTimedOut = true;
+        scanController.abort();
+      }, 120000);
+      let result: { games: FreeGame[]; anyOk: boolean };
+      try {
+        result = await runScan(
+          scannerLog,
+          (progress) => {
+            if (generation === accountGeneration && !scanController.signal.aborted) setScanProgress(progress);
+          },
+          scanController.signal,
+        );
+      } finally {
+        clearTimeout(scanTimer);
+      }
+      if (scanTimedOut) result = { games: [], anyOk: false };
+      if (generation !== accountGeneration) return false;
 
       if (!result.anyOk) {
-        dlog('Scan: Steam search unreachable, keeping cached results');
-        let cachedOk = false;
-        try {
-          const cached = await withTimeout(loadFreeGamesCacheIPC(), 3000, '[]');
-          const games: FreeGame[] = JSON.parse(cached || '[]');
-          dlog(`Using cache — ${games.length} game(s)`);
-          const apiOwned = await withTimeout(
-            checkLibraryOwnership(games.map((g) => g.appid)),
-            15000,
-            null,
-          );
-          for (const game of games) {
-            await processGame(game, apiOwned);
-            await sleep(1500);
-          }
-          cachedOk = games.length > 0;
-        } catch {}
-        return cachedOk;
+        dlog('Scan sources unavailable — retaining cache without processing cached games');
+        return false;
       }
 
       const games: FreeGame[] = result.games;
@@ -633,25 +659,25 @@ async function startPolling(): Promise<void> {
         dlog(summary);
       }
 
-      if (games.length > 0) {
-        try {
-          await withTimeout(
-            saveFreeGamesCacheIPC({ payload: JSON.stringify(games) }),
-            3000,
-            0,
-          );
-        } catch {}
-      } else {
-        dlog('Scan found no games — keeping previous cache');
-      }
+      try {
+        const saved = await withTimeout(
+          saveFreeGamesCacheIPC({ payload: JSON.stringify(games) }),
+          3000,
+          0,
+        );
+        if (saved) notifyScanDataChanged();
+        else log('Free games cache save failed');
+      } catch {}
 
       const apiOwned = await withTimeout(
         checkLibraryOwnership(games.map((g) => g.appid)),
         15000,
         null,
       );
+      if (generation !== accountGeneration) return false;
       for (const game of games) {
-        await processGame(game, apiOwned);
+        if (generation !== accountGeneration) return false;
+        await processGame(game, apiOwned, generation);
         await sleep(1500);
       }
       void _updateNewGamesIndicator();
@@ -667,15 +693,22 @@ async function startPolling(): Promise<void> {
 
   const recordDailyScanIfActive = (ok: boolean): void => {
     if (!isDailyModeNow() || !ok) return;
-    lastDailyScanTs = Date.now();
-    withTimeout(saveLastDailyScanIPC({ payload: JSON.stringify({ ts: lastDailyScanTs }) }), 3000, 0)
-      .then(() => dlog('Once-a-day mode — scan complete, next scan in 24h'))
+    const ts = Date.now();
+    withTimeout(saveLastDailyScanIPC({ payload: JSON.stringify({ ts }) }), 3000, 0)
+      .then((saved) => {
+        if (!saved) {
+          log('Daily scan timestamp save failed');
+          return;
+        }
+        lastDailyScanTs = ts;
+        dlog('Once-a-day mode — scan complete, next scan in 24h');
+      })
       .catch(() => {});
   };
 
   const shouldSkipDailyScan = (reason: string): boolean => {
     if (!isDailyModeNow()) return false;
-    if (reason === 'manual button' || reason === 'queued') return false;
+    if (reason === 'manual button' || reason === 'queued' || reason === 'account-change' || reason === 'post-login') return false;
     if (lastDailyScanTs > 0 && Date.now() - lastDailyScanTs < DAILY_INTERVAL_MS) {
       const elapsedH = Math.floor((Date.now() - lastDailyScanTs) / 3600000);
       dlog(`Once-a-day mode — ${reason}: last scan ${elapsedH}h ago, skipping`);
@@ -697,7 +730,7 @@ async function startPolling(): Promise<void> {
     let result = false;
     try {
       dlog(`Scan triggered: ${reason}`);
-      result = await runOneScan();
+      result = await runOneScan(accountGeneration);
       recordDailyScanIfActive(result);
     } finally {
       scanInProgress = false;
@@ -711,7 +744,11 @@ async function startPolling(): Promise<void> {
     return result;
   };
 
-  registerScanTrigger(() => triggerScan('manual button'));
+  registerScanTrigger(async () => {
+    const scanned = await triggerScan('manual button');
+    await runWeekendScan();
+    return scanned;
+  });
 
   const STEAM_ID_BASE = '76561197960265728';
   try {
@@ -724,17 +761,19 @@ async function startPolling(): Promise<void> {
       }
       const isFirstRealLogin = knownSid === '';
       knownSid = sid;
+      accountGeneration++;
       log(`Steam account: ${sid}`);
       setSeenOwner(sid);
       setOwnershipOwner(sid);
       void setCurrentSteamIdIPC({ payload: sid })
         .catch((e) => log(`set_current_steamid_ipc failed: ${String(e)}`))
         .then(() => {
+          resetClaimState();
           skipLogged.clear();
           failLogged.clear();
           grabbedSet = new Set<number>();
           notifiedSet = new Set<number>();
-          _notifiedAvailableAppids.clear();
+          _notifiedClaimedAppids.clear();
           _globalGrabbedAppids.clear();
           resetSeenSet();
           clearOwnershipCache();
@@ -779,23 +818,26 @@ async function startPolling(): Promise<void> {
   _trackInterval(async () => {
     try {
       const sRaw = await withTimeout(loadSettings(), 3000, '{}');
-      settings = normalizeSettings(JSON.parse(sRaw || '{}'));
-      setIndicatorEnabled(settings.showIndicator);
-      setLocalizationEnabled(settings.localized !== false);
+      applySettings(normalizeSettings(JSON.parse(sRaw || '{}')));
     } catch {}
   }, 30000);
 
-  const scheduleNext = (retryDelay?: number) => {
+  let scheduleVersion = 0;
+  const scheduleNext = (retryDelay?: number, resetDaily = false) => {
+    const version = ++scheduleVersion;
     if (_autoclaimNextScanTimer) clearTimeout(_autoclaimNextScanTimer);
 
     if (!retryDelay && settings.pollIntervalMin >= DAILY_MODE_MIN) {
       const now = Date.now();
-      const base = lastDailyScanTs > 0 ? lastDailyScanTs : now;
+      const base = !resetDaily && lastDailyScanTs > 0 ? lastDailyScanTs : now;
       const interval = Math.max(60 * 1000, base + DAILY_INTERVAL_MS - now);
       dlog(`Next daily scan in ${Math.round(interval / 60000)} min`);
+      setNextScanTime(Date.now() + interval);
       _autoclaimNextScanTimer = setTimeout(async () => {
+        setNextScanTime(null);
         _autoclaimNextScanTimer = null;
         const ok = await triggerScan('daily scheduled');
+        if (version !== scheduleVersion) return;
         if (!ok) scheduleNext(5 * 60 * 1000);
         else scheduleNext();
       }, interval);
@@ -808,9 +850,12 @@ async function startPolling(): Promise<void> {
     } else {
       dlog(`Next scan in ${settings.pollIntervalMin} min`);
     }
+    setNextScanTime(Date.now() + interval);
     _autoclaimNextScanTimer = setTimeout(async () => {
+      setNextScanTime(null);
       _autoclaimNextScanTimer = null;
       const ok = await triggerScan(retryDelay ? 'retry after failure' : 'scheduled');
+      if (version !== scheduleVersion) return;
       if (!ok) {
         const next = Math.min((retryDelay ?? 60000) * 2.5, (settings.pollIntervalMin || MIN_POLL_INTERVAL_MIN) * 60 * 1000);
         scheduleNext(next);
@@ -819,6 +864,18 @@ async function startPolling(): Promise<void> {
       }
     }, interval);
   };
+  function applySettings(next: PluginSettings): void {
+    const intervalChanged = settings.pollIntervalMin !== next.pollIntervalMin;
+    settings = next;
+    setIndicatorEnabled(settings.showIndicator);
+    setLocalizationEnabled(settings.localized !== false);
+    if (intervalChanged && schedulerReady) scheduleNext(undefined, true);
+  }
+
+  schedulerReady = true;
+  _unsubscribeScanInterval = subscribeScanIntervalChanges((minutes) => {
+    applySettings({ ...settings, pollIntervalMin: minutes });
+  });
   scheduleNext();
 
   window.addEventListener('beforeunload', _clearAutoclaimTimers, { once: true });
@@ -836,7 +893,7 @@ export default definePlugin(() => {
   })();
   return {
     title: 'Auto Claim',
-    icon: <MdSettings />,
+    icon: <></>,
     content: <ManagerSettingsTab />,
   };
 });

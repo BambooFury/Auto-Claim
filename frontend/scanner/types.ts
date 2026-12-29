@@ -1,10 +1,4 @@
-export interface FreeGame {
-  appid:   number;
-  name:    string;
-  type?:   string;
-  header?: string;
-  capsule?: string;
-}
+export type { FreeGame } from '../config';
 
 export interface ScanHit {
   appid: number;

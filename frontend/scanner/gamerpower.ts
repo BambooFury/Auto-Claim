@@ -1,10 +1,7 @@
-import { callable } from 'millennium';
 import type { ScanHit, ScannerLogger } from './types';
-import { safeParse } from './http';
+import { safeFetch, safeParse } from './http';
 
 const GAMERPOWER_API_URL = 'https://www.gamerpower.com/api/giveaways?platform=steam&type=game';
-
-const fetchUrlViaCurl = callable<[{ payload: string }], string>('fetch_url_via_curl_ipc');
 
 interface GamerPowerEntry {
   title?: string;
@@ -33,18 +30,15 @@ async function resolveTitle(
   clean: string,
   seen: Set<number>,
   log?: ScannerLogger,
+  signal?: AbortSignal,
 ): Promise<ScanHit | null> {
   const fullUrl =
     'https://store.steampowered.com/api/storesearch/?term=' +
     encodeURIComponent(clean) + '&l=english&cc=us';
 
-  let body = '';
-  try {
-    body = await fetchUrlViaCurl({ payload: fullUrl });
-  } catch (e: any) {
-    log?.warn(`[scanner] storesearch curl IPC threw: ${e?.message || e}`);
-    return null;
-  }
+  const response = await safeFetch(fullUrl, 10000, log, signal);
+  if (!response?.ok) return null;
+  const body = response.body;
   if (!body) return null;
 
   const data = safeParse<StoreSearchResponse>(body, log, '(storesearch)');
@@ -64,14 +58,11 @@ async function resolveTitle(
 export async function fetchGamerPowerHits(
   seen: Set<number>,
   log?: ScannerLogger,
+  signal?: AbortSignal,
 ): Promise<ScanHit[]> {
-  let body = '';
-  try {
-    body = await fetchUrlViaCurl({ payload: GAMERPOWER_API_URL });
-  } catch (e: any) {
-    log?.warn(`[scanner] gamerpower curl IPC threw: ${e?.message || e}`);
-    return [];
-  }
+  const response = await safeFetch(GAMERPOWER_API_URL, 30000, log, signal);
+  if (!response?.ok) return [];
+  const body = response.body;
   if (!body || body.trim() === '') {
     return [];
   }
@@ -88,11 +79,12 @@ export async function fetchGamerPowerHits(
   const limit = Math.min(data.length, GAMERPOWER_LIMIT);
 
   for (let i = 0; i < limit; i++) {
+    if (signal?.aborted) break;
     const raw = typeof data[i].title === 'string' ? data[i].title! : '';
     const clean = cleanTitle(raw);
     if (!clean) continue;
 
-    const hit = await resolveTitle(clean, seen, log);
+    const hit = await resolveTitle(clean, seen, log, signal);
     if (hit) {
       seen.add(hit.appid);
       out.push(hit);

@@ -11,45 +11,66 @@ import {
   normalizeSettings,
 } from './config';
 import { loadSettingsIPC, saveSettingsIPC } from './ipc';
+import { notifyScanIntervalChanged } from './scanControl';
 import { getLocalizationVersion, setLocalizationEnabled, subscribeLocalization, t } from './i18n';
 
 export function useLocalization(): number {
   return React.useSyncExternalStore(subscribeLocalization, getLocalizationVersion);
 }
 
+let settingsSaveQueue: Promise<void> = Promise.resolve();
+let settingsSnapshot: PluginSettings | null = null;
+let settingsLoad: Promise<void> | null = null;
+const settingsListeners = new Set<() => void>();
+
+function subscribeSettings(listener: () => void): () => void {
+  settingsListeners.add(listener);
+  return () => { settingsListeners.delete(listener); };
+}
+
+function publishSettings(settings: PluginSettings): void {
+  settingsSnapshot = settings;
+  for (const listener of Array.from(settingsListeners)) listener();
+}
+
+function loadSettingsOnce(): void {
+  if (settingsLoad) return;
+  settingsLoad = loadSettingsIPC()
+    .then((raw) => normalizeSettings(JSON.parse(raw || '{}')))
+    .catch(() => ({ ...DEFAULT_SETTINGS }))
+    .then((settings) => {
+      if (settingsSnapshot === null) {
+        setLocalizationEnabled(settings.localized !== false);
+        publishSettings(settings);
+      }
+    });
+}
+
 export function usePluginSettings(): [PluginSettings | null, (patch: Partial<PluginSettings>) => void] {
-  const [settings, setSettings] = React.useState<PluginSettings | null>(null);
+  const settings = React.useSyncExternalStore(subscribeSettings, () => settingsSnapshot);
 
   React.useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      try {
-        const raw = await loadSettingsIPC();
-        if (!cancelled) {
-          const loaded = normalizeSettings(JSON.parse(raw || '{}'));
-          setLocalizationEnabled(loaded.localized !== false);
-          setSettings(loaded);
-        }
-      } catch {
-        if (!cancelled) setSettings({ ...DEFAULT_SETTINGS });
-      }
-    })();
-    return () => { cancelled = true; };
+    loadSettingsOnce();
   }, []);
 
   const update = React.useCallback((patch: Partial<PluginSettings>): void => {
-    setSettings((prev) => {
-      const next = { ...(prev ?? DEFAULT_SETTINGS), ...patch };
-      void loadSettingsIPC()
-        .then((raw) => {
-          let current: Record<string, unknown> = {};
-          try { current = JSON.parse(raw || '{}'); } catch {}
-          const merged = { ...current, ...patch };
-          return saveSettingsIPC({ payload: JSON.stringify(merged) })
-            .then(() => setSettings(normalizeSettings(merged)));
-        })
-        .catch(() => {});
-      return next;
+    publishSettings(normalizeSettings({ ...(settingsSnapshot ?? DEFAULT_SETTINGS), ...patch }));
+    settingsSaveQueue = settingsSaveQueue.then(async () => {
+      const raw = await loadSettingsIPC();
+      let current: Record<string, unknown> = {};
+      try { current = JSON.parse(raw || '{}'); } catch {}
+      const saved = normalizeSettings({ ...current, ...patch });
+      const result = await saveSettingsIPC({ payload: JSON.stringify(saved) });
+      if (!result) {
+        publishSettings(normalizeSettings(JSON.parse(raw || '{}')));
+        return;
+      }
+      publishSettings(saved);
+      if (patch.pollIntervalMin !== undefined) notifyScanIntervalChanged(saved.pollIntervalMin);
+    }).catch(async () => {
+      try {
+        publishSettings(normalizeSettings(JSON.parse(await loadSettingsIPC() || '{}')));
+      } catch {}
     });
   }, []);
 

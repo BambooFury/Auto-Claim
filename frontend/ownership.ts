@@ -1,20 +1,14 @@
 import { callable } from 'millennium';
 import { isAlreadyInLibrary } from './ipc';
+import { withTimeout } from './timeout';
 
 const logIPC = callable<[{ payload: string }], number>('log_plugin');
 const log = (msg: string) => { logIPC({ payload: msg }).catch(() => {}); };
 
 const TTL_MS = 5 * 60 * 1000;
 
-function bounded<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
-  return Promise.race([
-    p,
-    new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms)),
-  ]);
-}
-
 const cached = new Map<number, { owned: boolean; ts: number }>();
-let inflight: Promise<Map<number, boolean> | null> | null = null;
+const inflight = new Map<string, Promise<Map<number, boolean | null> | null>>();
 let cacheSteamId = '';
 
 export function setOwnershipOwner(sid: string): void {
@@ -24,12 +18,16 @@ export function setOwnershipOwner(sid: string): void {
   }
 }
 
-async function fetchOwnershipViaStore(appids: number[]): Promise<Map<number, boolean> | null> {
+async function fetchOwnershipViaStore(appids: number[]): Promise<Map<number, boolean | null> | null> {
   const owned = new Set<number>();
-  const result = new Map<number, boolean>();
+  const resolved = new Set<number>();
+  const result = new Map<number, boolean | null>();
 
   for (const id of appids) {
-    if (isAlreadyInLibrary(id)) owned.add(id);
+    if (isAlreadyInLibrary(id)) {
+      owned.add(id);
+      resolved.add(id);
+    }
   }
 
   const needApi = appids.filter((id) => !owned.has(id));
@@ -40,7 +38,7 @@ async function fetchOwnershipViaStore(appids: number[]): Promise<Map<number, boo
 
   try {
     const url = 'https://store.steampowered.com/api/appuserdetails/?appids=' + needApi.join(',') + '&cc=us&_=' + Date.now();
-    const r = await bounded(
+    const r = await withTimeout(
       fetch(url, { credentials: 'include', cache: 'no-store' }).then((x) => x.json()),
       12000,
       null,
@@ -48,8 +46,9 @@ async function fetchOwnershipViaStore(appids: number[]): Promise<Map<number, boo
     if (r && typeof r === 'object') {
       for (const id of needApi) {
         const e = (r as any)[id];
-        if (e && e.success && e.data && (e.data.is_owned || e.data.added_to_package)) {
-          owned.add(id);
+        if (e && e.success && e.data && typeof e.data.is_owned === 'boolean') {
+          if (e.data.is_owned || e.data.added_to_package) owned.add(id);
+          resolved.add(id);
         }
       }
     }
@@ -58,7 +57,7 @@ async function fetchOwnershipViaStore(appids: number[]): Promise<Map<number, boo
   const missing = needApi.filter((id) => !owned.has(id));
   if (missing.length > 0) {
     try {
-      const r2 = await bounded(
+      const r2 = await withTimeout(
         fetch('https://store.steampowered.com/dynamicstore/userdata/?_=' + Date.now(), { credentials: 'include', cache: 'no-store' })
           .then((x) => x.json()),
         12000,
@@ -68,20 +67,21 @@ async function fetchOwnershipViaStore(appids: number[]): Promise<Map<number, boo
         const set = new Set<number>((r2 as any).rgOwnedApps as number[]);
         for (const id of missing) {
           if (set.has(id)) owned.add(id);
+          resolved.add(id);
         }
       }
     } catch {}
   }
 
-  for (const id of appids) result.set(id, owned.has(id));
+  for (const id of appids) result.set(id, resolved.has(id) ? owned.has(id) : null);
   return result;
 }
 
-export async function getOwnership(appids: number[]): Promise<Map<number, boolean> | null> {
+export async function getOwnership(appids: number[]): Promise<Map<number, boolean | null> | null> {
   if (appids.length === 0) return new Map<number, boolean>();
 
   const now = Date.now();
-  const result = new Map<number, boolean>();
+  const result = new Map<number, boolean | null>();
   const missing: number[] = [];
   for (const id of appids) {
     const entry = cached.get(id);
@@ -90,14 +90,20 @@ export async function getOwnership(appids: number[]): Promise<Map<number, boolea
   }
 
   if (missing.length > 0) {
-    if (!inflight) {
-      inflight = fetchOwnershipViaStore(missing).finally(() => { inflight = null; });
+    const requestIds = [...new Set(missing)].sort((a, b) => a - b);
+    const requestKey = requestIds.join(',');
+    let request = inflight.get(requestKey);
+    if (!request) {
+      request = fetchOwnershipViaStore(requestIds).finally(() => {
+        if (inflight.get(requestKey) === request) inflight.delete(requestKey);
+      });
+      inflight.set(requestKey, request);
     }
-    const fresh = await inflight;
+    const fresh = await request;
     if (fresh === null) return null;
     for (const id of missing) {
-      const owned = fresh.get(id) ?? false;
-      cached.set(id, { owned, ts: now });
+      const owned = fresh.get(id) ?? null;
+      if (owned !== null) cached.set(id, { owned, ts: now });
       result.set(id, owned);
     }
   }
@@ -109,11 +115,11 @@ export async function isAppOwned(appid: number, fresh = false): Promise<boolean 
   if (fresh) cached.delete(appid);
   const map = await getOwnership([appid]);
   if (map === null) return null;
-  return map.get(appid) ?? false;
+  return map.get(appid) ?? null;
 }
 
 export function clearOwnershipCache(): void {
   cached.clear();
   cacheSteamId = '';
-  inflight = null;
+  inflight.clear();
 }

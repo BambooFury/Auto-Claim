@@ -3,6 +3,7 @@ type ScanTrigger = () => Promise<boolean>;
 let scanTrigger: ScanTrigger | null = null;
 let scanBusy = false;
 const listeners = new Set<() => void>();
+const dataListeners = new Set<() => void>();
 
 function notify(): void {
   for (const fn of Array.from(listeners)) {
@@ -21,6 +22,17 @@ export function isScanBusy(): boolean {
 export function subscribeScanState(fn: () => void): () => void {
   listeners.add(fn);
   return () => { listeners.delete(fn); };
+}
+
+export function subscribeScanData(fn: () => void): () => void {
+  dataListeners.add(fn);
+  return () => { dataListeners.delete(fn); };
+}
+
+export function notifyScanDataChanged(): void {
+  for (const fn of Array.from(dataListeners)) {
+    try { fn(); } catch {}
+  }
 }
 
 export function setScanBusyState(busy: boolean): void {
@@ -87,4 +99,27 @@ export function getScanProgress(): ScanProgressState | null {
 export function subscribeScanProgress(fn: () => void): () => void {
   progressListeners.add(fn);
   return () => { progressListeners.delete(fn); };
+}
+
+let nextScanTime: number | null = null;
+
+export function getNextScanTime(): number | null {
+  return nextScanTime;
+}
+
+export function setNextScanTime(time: number | null): void {
+  if (nextScanTime === time) return;
+  nextScanTime = time;
+  notify();
+}
+
+const intervalListeners = new Set<(minutes: number) => void>();
+
+export function subscribeScanIntervalChanges(fn: (minutes: number) => void): () => void {
+  intervalListeners.add(fn);
+  return () => { intervalListeners.delete(fn); };
+}
+
+export function notifyScanIntervalChanged(minutes: number): void {
+  for (const fn of Array.from(intervalListeners)) fn(minutes);
 }

@@ -29,7 +29,7 @@ local CLAIM_LOCK_TTL    = 60
 
 local function read_file(path)
     local f = io.open(path, "r")
-    if not f then return nil end
+    if not f then return nil, "could not open file: " .. tostring(path) end
     local body = f:read("*a")
     f:close()
     return body
@@ -39,23 +39,28 @@ local function write_file(path, content)
     local tmp = fs.join(fs.parent_path(path), fs.filename(path) .. ".tmp")
     local f = io.open(tmp, "w")
     if not f then return false end
-    f:write(content)
-    f:flush()
-    f:close()
-
-    if os.rename(tmp, path) then return true end
-
-    os.remove(path)
-    if os.rename(tmp, path) then return true end
-
-    local f2 = io.open(path, "w")
-    if not f2 then
+    local written = f:write(content)
+    local flushed = written and f:flush()
+    local closed = f:close()
+    if not written or not flushed or not closed then
+        os.remove(tmp)
         return false
     end
-    f2:write(content)
-    f2:close()
+
+    if os.rename(tmp, path) then return true end
+
+    local backup = tmp .. ".bak"
+    if not os.rename(path, backup) then
+        os.remove(tmp)
+        return false
+    end
+    if os.rename(tmp, path) then
+        os.remove(backup)
+        return true
+    end
+    os.rename(backup, path)
     os.remove(tmp)
-    return true
+    return false
 end
 
 local function _migrate_data_file(name)
@@ -68,11 +73,8 @@ local function _migrate_data_file(name)
 end
 
 local function _migrate_all_data()
-    local marker = io.open(fs.join(DATA_DIR, "settings.json"), "r")
-    if marker then marker:close() return end
-
     local created, create_err = fs.create_directories(DATA_DIR)
-    if not created then
+    if created == nil then
         logger:warn("[AutoClaim] could not create data directory: " .. tostring(create_err))
         return
     end
@@ -83,7 +85,6 @@ local function _migrate_all_data()
     _migrate_data_file("free_weekend_cache.json")
     _migrate_data_file("last_daily_scan.json")
     _migrate_data_file("claim_inflight.json")
-    _migrate_data_file("steam_cookies.json")
 
     local entries = fs.list(PLUGIN_DIR)
     if entries then
@@ -123,8 +124,19 @@ end
 ---@ffi
 ---@return string
 function load_grabbed_ipc()
+    local path = _grabbed_file_for_current_user()
+    local content, read_error = read_file(path)
+    if content then return content end
 
-    return read_file(_grabbed_file_for_current_user()) or "[]"
+    local entries = fs.list(DATA_DIR)
+    if not entries then error(read_error) end
+
+    local filename = fs.filename(path)
+    for _, entry in ipairs(entries) do
+        if entry.name == filename then error(read_error) end
+    end
+
+    return "[]"
 end
 
 ---@ffi
@@ -190,6 +202,36 @@ function save_grabbed_ipc(data)
 end
 
 ---@ffi
+---@param data table
+---@return integer
+function update_grabbed_ipc(data)
+    local payload = extract_payload(data)
+    local ok, update = pcall(cjson.decode, payload or "")
+    if not ok or type(update) ~= "table" then return 0 end
+    local sid, entry = update.steamid, update.entry
+    if type(sid) ~= "string" or sid == "" or sid ~= _current_steamid then return 0 end
+    if type(entry) ~= "table" or type(entry.appid) ~= "number" or
+        type(entry.name) ~= "string" or type(entry.grabbed_at) ~= "number" or
+        type(entry.added) ~= "boolean" then return 0 end
+
+    local raw = load_grabbed_ipc()
+    local decoded, history = pcall(cjson.decode, raw)
+    if not decoded or not _is_array_table(history) then return 0 end
+    local found = false
+    for i, previous in ipairs(history) do
+        if type(previous) == "table" and previous.appid == entry.appid then
+            history[i] = entry
+            found = true
+            break
+        end
+    end
+    if not found then table.insert(history, 1, entry) end
+    local encoded, result = pcall(cjson.encode, history)
+    if not encoded or not write_file(_grabbed_file_for_current_user(), result) then return 0 end
+    return 1
+end
+
+---@ffi
 ---@return string
 function load_settings_ipc()
     return read_file(SETTINGS_FILE) or "{}"
@@ -201,7 +243,7 @@ end
 function save_settings_ipc(data)
     local payload = extract_payload(data)
     if not _is_valid_json_payload(payload, "object") then return 0 end
-    write_file(SETTINGS_FILE, payload)
+    if not write_file(SETTINGS_FILE, payload) then return 0 end
     return 1
 end
 
@@ -217,7 +259,7 @@ end
 function save_free_games_cache_ipc(data)
     local payload = extract_payload(data)
     if not _is_valid_json_payload(payload, "array") then return 0 end
-    write_file(CACHE_FILE, payload)
+    if not write_file(CACHE_FILE, payload) then return 0 end
     return 1
 end
 
@@ -233,7 +275,7 @@ end
 function save_free_weekend_cache_ipc(data)
     local payload = extract_payload(data)
     if not _is_valid_json_payload(payload, "array") then return 0 end
-    write_file(WEEKEND_FILE, payload)
+    if not write_file(WEEKEND_FILE, payload) then return 0 end
     return 1
 end
 
@@ -249,7 +291,7 @@ end
 function save_last_daily_scan_ipc(data)
     local payload = extract_payload(data)
     if not _is_valid_json_payload(payload, "object") then return 0 end
-    write_file(LAST_DAILY_SCAN_FILE, payload)
+    if not write_file(LAST_DAILY_SCAN_FILE, payload) then return 0 end
     return 1
 end
 
@@ -316,6 +358,7 @@ local function _build_curl_ffi()
                              STARTUPINFOW* lpStartupInfo,
                              PROCESS_INFORMATION* lpProcessInformation);
         DWORD WaitForSingleObject(HANDLE hHandle, DWORD dwMilliseconds);
+        BOOL  TerminateProcess(HANDLE hProcess, unsigned int uExitCode);
         BOOL  CloseHandle(HANDLE hObject);
         int   MultiByteToWideChar(unsigned int CodePage, DWORD dwFlags,
                                   const char* lpMultiByteStr, int cbMultiByte,
@@ -345,6 +388,7 @@ local function _build_curl_ffi()
         local rnd = string.format("%d_%d", os.time(), math.random(1, 1000000))
         local tmp_body = fs.join(tmp_dir, "autoclaim_curl_" .. rnd .. ".body")
         local tmp_err  = fs.join(tmp_dir, "autoclaim_curl_" .. rnd .. ".err")
+        local tmp_headers = fs.join(tmp_dir, "autoclaim_curl_" .. rnd .. ".headers")
 
         local cmdline = string.format(
             'curl.exe -sS -L --ssl-revoke-best-effort --max-time %d --retry 2 --retry-delay 1 ' ..
@@ -352,8 +396,8 @@ local function _build_curl_ffi()
             'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36" ' ..
             '-H "Accept: application/json, text/plain, */*" ' ..
             '-H "Accept-Language: en-US,en;q=0.9" ' ..
-            '--stderr "%s" -o "%s" "%s"',
-            _CURL_TIMEOUT_S, tmp_err, tmp_body, url
+            '--stderr "%s" -D "%s" -o "%s" "%s"',
+            _CURL_TIMEOUT_S, tmp_err, tmp_headers, tmp_body, url
         )
 
         local wcmd = utf8_to_wide(cmdline)
@@ -370,12 +414,24 @@ local function _build_curl_ffi()
         if res == 0 then
             os.remove(tmp_body)
             os.remove(tmp_err)
+            os.remove(tmp_headers)
             return nil, "CreateProcessW failed (curl.exe not found?)"
         end
 
-        kernel32.WaitForSingleObject(pi.hProcess, WAIT_TIMEOUT_MS)
+        local wait_result = kernel32.WaitForSingleObject(pi.hProcess, WAIT_TIMEOUT_MS)
+        if wait_result ~= 0 then
+            kernel32.TerminateProcess(pi.hProcess, 1)
+            kernel32.WaitForSingleObject(pi.hProcess, 5000)
+        end
         kernel32.CloseHandle(pi.hProcess)
         kernel32.CloseHandle(pi.hThread)
+
+        if wait_result ~= 0 then
+            os.remove(tmp_body)
+            os.remove(tmp_err)
+            os.remove(tmp_headers)
+            return nil, "curl process timed out or failed", 0
+        end
 
         local body = ""
         local f = io.open(tmp_body, "rb")
@@ -385,6 +441,15 @@ local function _build_curl_ffi()
         end
 
         local err_msg = nil
+        local status = 0
+        local headers = io.open(tmp_headers, "rb")
+        if headers then
+            local content = headers:read("*a") or ""
+            headers:close()
+            for code in content:gmatch("HTTP/%S+%s+(%d%d%d)") do
+                status = tonumber(code) or 0
+            end
+        end
         if #body == 0 then
             local ef = io.open(tmp_err, "rb")
             if ef then
@@ -398,7 +463,8 @@ local function _build_curl_ffi()
 
         os.remove(tmp_body)
         os.remove(tmp_err)
-        return body, err_msg
+        os.remove(tmp_headers)
+        return body, err_msg, status
     end
 end
 
@@ -431,7 +497,7 @@ local function _curl_popen(url)
               ' -A ' .. UA_WIN ..
               ' -H "Accept: application/json, text/plain, */*"' ..
               ' -H "Accept-Language: en-US,en;q=0.9"' ..
-              ' "' .. url .. '" 2> "' .. err_path .. '"'
+        ' -w "\\n%{http_code}" "' .. url .. '" 2> "' .. err_path .. '"'
     else
         err_path = fs.join("/tmp", "autoclaim_curl_popen_" .. os.time() .. "_" ..
                    math.random(1, 1000000) .. ".err")
@@ -440,7 +506,7 @@ local function _curl_popen(url)
               " -A " .. UA_NIX ..
               " -H 'Accept: application/json, text/plain, */*'" ..
               " -H 'Accept-Language: en-US,en;q=0.9'" ..
-              " '" .. url .. "' 2> '" .. err_path .. "'"
+              " -w '\\n%{http_code}' '" .. url .. "' 2> '" .. err_path .. "'"
     end
 
     local f, popen_err = io.popen(cmd, "r")
@@ -448,11 +514,14 @@ local function _curl_popen(url)
         os.remove(err_path)
         return "", "io.popen failed: " .. tostring(popen_err)
     end
-    local body = f:read("*a") or ""
+    local output = f:read("*a") or ""
     f:close()
 
+    local body, status_text = output:match("^(.*)\n(%d%d%d)$")
+    local status = tonumber(status_text) or 0
+
     local err_msg = nil
-    if #body == 0 then
+    if #body == 0 or status == 0 then
         local ef = io.open(err_path, "rb")
         if ef then
             err_msg = (ef:read("*a") or ""):gsub("%s+$", "")
@@ -463,7 +532,7 @@ local function _curl_popen(url)
         end
     end
     os.remove(err_path)
-    return body, err_msg
+    return body, err_msg, status
 end
 
 ---@ffi
@@ -473,18 +542,19 @@ function fetch_url_via_curl_ipc(data)
     local url = extract_payload(data)
     if not _is_safe_http_url(url) then return "" end
 
-    local body, err_msg
-    local ffi_fn = _curl_ffi_get()
-    if ffi_fn then
-        body, err_msg = ffi_fn(url)
-        if body == nil then
-            body, err_msg = _curl_popen(url)
+    local body, err_msg, status
+    if _IS_WIN then
+        local curl = _curl_ffi_get()
+        if curl then
+            body, err_msg, status = curl(url)
+        else
+            err_msg, status = "Windows process API unavailable", 0
         end
     else
-        body, err_msg = _curl_popen(url)
+        body, err_msg, status = _curl_popen(url)
     end
 
-    if not body or #body == 0 then
+    if not body or #body == 0 or not status then
         local reason = err_msg or "unknown"
         if #reason > 300 then reason = reason:sub(1, 300) .. "..." end
         local msg = "[AutoClaim] curl returned empty body for " ..
@@ -492,13 +562,13 @@ function fetch_url_via_curl_ipc(data)
         if not url:find("gamerpower%.com", 1, false) then
             logger:warn(msg)
         end
-        return ""
+        return cjson.encode({ ok = false, status = status or 0, body = "" })
     end
     if #body > _CURL_MAX_BYTES then
         logger:warn("[AutoClaim] curl body too large (" .. #body .. " bytes); dropping")
-        return ""
+        return cjson.encode({ ok = false, status = status, body = "" })
     end
-    return body
+    return cjson.encode({ ok = status >= 200 and status < 300, status = status, body = body })
 end
 
 ---@ffi
@@ -533,7 +603,7 @@ local function _write_claim_locks(locks)
     for k, v in pairs(locks) do
         chunks[#chunks + 1] = '"' .. tostring(k) .. '":' .. tostring(v)
     end
-    write_file(CLAIM_LOCK_FILE, "{" .. table.concat(chunks, ",") .. "}")
+    return write_file(CLAIM_LOCK_FILE, "{" .. table.concat(chunks, ",") .. "}")
 end
 
 ---@ffi
@@ -548,7 +618,7 @@ function try_acquire_claim_lock_ipc(data)
     local locks = _prune_claim_locks(_read_claim_locks(), now)
     if locks[appid] then return 0 end
     locks[appid] = now
-    _write_claim_locks(locks)
+    if not _write_claim_locks(locks) then return 0 end
     return 1
 end
 
@@ -562,7 +632,7 @@ function release_claim_lock_ipc(data)
 
     local locks = _prune_claim_locks(_read_claim_locks(), os.time())
     locks[appid] = nil
-    _write_claim_locks(locks)
+    if not _write_claim_locks(locks) then return 0 end
     return 1
 end
 
